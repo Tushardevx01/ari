@@ -26,7 +26,7 @@ describe("GeminiProvider", () => {
     let seenApiKeyHeader: string | null = null;
     const provider = new GeminiProvider({
       apiKey: "test-gemini-key",
-      model: "gemini-3.8-flash",
+      model: "gemini-3.6-flash",
       baseUrl: "https://example.test/v1beta",
       timeoutMs: 5_000,
       fetchImpl: async (input, init) => {
@@ -56,7 +56,7 @@ describe("GeminiProvider", () => {
       if (chunk.type === "done") finishReason = chunk.finishReason;
     }
 
-    assert.equal(seenUrl, "https://example.test/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse");
+    assert.equal(seenUrl, "https://example.test/v1beta/models/gemini-3.6-flash:streamGenerateContent?alt=sse");
     assert.equal(seenUrl.includes("test-gemini-key"), false);
     assert.equal(seenApiKeyHeader, "test-gemini-key");
     assert.equal(parts.join(""), "Hello ARI");
@@ -66,7 +66,7 @@ describe("GeminiProvider", () => {
   it("maps HTTP 429 with Retry-After to RATE_LIMITED", async () => {
     const provider = new GeminiProvider({
       apiKey: "test-gemini-key",
-      model: "gemini-3.8-flash",
+      model: "gemini-3.6-flash",
       baseUrl: "https://example.test/v1beta",
       timeoutMs: 5_000,
       fetchImpl: async () => new Response("rate limited", { status: 429, headers: { "retry-after": "12" } }),
@@ -92,7 +92,7 @@ describe("GeminiProvider", () => {
   it("maps stalled request to TIMEOUT", async () => {
     const provider = new GeminiProvider({
       apiKey: "test-gemini-key",
-      model: "gemini-3.8-flash",
+      model: "gemini-3.6-flash",
       baseUrl: "https://example.test/v1beta",
       timeoutMs: 30,
       fetchImpl: async (_url, init) =>

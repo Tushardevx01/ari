@@ -138,7 +138,7 @@ describe("API integration (mocked providers + in-memory store)", () => {
     assert.equal(raw.includes("dummy-gemini"), false);
     assert.equal(raw.includes("correct-horse-battery"), false);
     assert.deepEqual(body.defaults, {
-      geminiModel: "gemini-3.8-flash",
+      geminiModel: "gemini-3.6-flash",
       groqModel: "openai/gpt-oss-120b",
       defaultProviderOrder: ["gemini", "groq"],
     });
@@ -147,7 +147,7 @@ describe("API integration (mocked providers + in-memory store)", () => {
   it("authenticates, streams SSE with fallback, persists history, lists/opens/deletes, and signs out", async () => {
     const gemini: AiChatProvider = {
       id: "gemini",
-      model: "gemini-3.8-flash",
+      model: "gemini-3.6-flash",
       isConfigured: () => true,
       async *streamChat() {
         throw new AiProviderError({

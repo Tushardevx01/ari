@@ -13,7 +13,7 @@ const providerOrderSchema = z
 
 const envSchema = z.object({
   GEMINI_API_KEY: z.string().trim().optional().default(""),
-  GEMINI_MODEL: z.string().trim().min(1).default("gemini-3.8-flash"),
+  GEMINI_MODEL: z.string().trim().min(1).default("gemini-3.6-flash"),
   GEMINI_BASE_URL: z
     .string()
     .trim()

@@ -5,13 +5,24 @@ import { SlidingWindowRateLimiter } from "../auth/rateLimiter.js";
 import { SessionRevocationStore } from "../auth/sessionRevocation.js";
 import { loadConfig } from "../config/env.js";
 import { getDb } from "../db/client.js";
-import { DrizzleConversationStore } from "../db/repository.js";
+import {
+  DrizzleConversationStore,
+  InMemoryConversationStore,
+  type ConversationStore,
+} from "../db/repository.js";
 import { createAriHandlers } from "./app.js";
 
-let cachedHandlers: ReturnType<typeof createAriHandlers> | null = null;
+export interface RuntimeHandlerOptions {
+  allowInMemoryStoreFallback?: boolean;
+}
 
-export function getAriHandlers(): ReturnType<typeof createAriHandlers> {
-  if (cachedHandlers) return cachedHandlers;
+let cachedProdHandlers: ReturnType<typeof createAriHandlers> | null = null;
+
+export function getAriHandlers(
+  options: RuntimeHandlerOptions = {},
+): ReturnType<typeof createAriHandlers> {
+  const allowFallback = options.allowInMemoryStoreFallback ?? false;
+  if (!allowFallback && cachedProdHandlers) return cachedProdHandlers;
 
   const config = loadConfig(process.env);
   const gemini = new GeminiProvider({
@@ -38,14 +49,29 @@ export function getAriHandlers(): ReturnType<typeof createAriHandlers> {
     config.authRateLimitMaxRequests,
   );
 
-  cachedHandlers = createAriHandlers({
+  let fallbackStore: InMemoryConversationStore | null = null;
+  const getStore = (): ConversationStore => {
+    if (config.databaseUrl.length > 0) {
+      return new DrizzleConversationStore(getDb(config.databaseUrl));
+    }
+    if (allowFallback) {
+      fallbackStore ??= new InMemoryConversationStore();
+      return fallbackStore;
+    }
+    return new DrizzleConversationStore(getDb(config.databaseUrl));
+  };
+
+  const handlers = createAriHandlers({
     config,
     router,
-    getStore: () => new DrizzleConversationStore(getDb(config.databaseUrl)),
+    getStore,
     rateLimiter,
     authRateLimiter,
     revocations,
   });
 
-  return cachedHandlers;
+  if (!allowFallback) {
+    cachedProdHandlers = handlers;
+  }
+  return handlers;
 }

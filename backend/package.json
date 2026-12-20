@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc",
     "test": "tsx --test test/**/*.test.ts",
-    "dev": "tsx src/devServer.ts",
+    "dev": "tsx --env-file-if-exists=.env src/devServer.ts",
     "db:generate": "drizzle-kit generate",
     "db:push": "drizzle-kit push"
   },

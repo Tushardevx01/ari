@@ -5,7 +5,7 @@ Serverless TypeScript backend designed for **Vercel Functions**, **Neon PostgreS
 All AI provider API keys remain strictly on the backend and are never compiled into the Android APK.
 
 ## Default Models (env-configurable)
-- **Gemini**: `gemini-3.8-flash` (`GEMINI_MODEL`)
+- **Gemini**: `gemini-3.6-flash` (`GEMINI_MODEL`)
 - **Groq**: `openai/gpt-oss-120b` (`GROQ_MODEL`)
 
 ## Endpoints

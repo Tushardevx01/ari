@@ -2,7 +2,8 @@ import { createServer } from "node:http";
 import { getAriHandlers } from "./http/runtime.js";
 
 const port = Number(process.env.PORT ?? 3001);
-const handlers = getAriHandlers();
+// Local dev server explicitly enables the in-memory store until Neon is configured in Stage 5.
+const handlers = getAriHandlers({ allowInMemoryStoreFallback: true });
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://127.0.0.1:${port}`);

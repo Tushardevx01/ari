@@ -41,7 +41,7 @@ describe("AiProviderRouter", () => {
   it("selects primary configured provider in auto mode", async () => {
     const gemini = createFakeProvider({
       id: "gemini",
-      model: "gemini-3.8-flash",
+      model: "gemini-3.6-flash",
       async *behavior() {
         yield { type: "delta", text: "Hi " };
         yield { type: "delta", text: "there" };
@@ -76,7 +76,7 @@ describe("AiProviderRouter", () => {
   it("falls back from gemini to groq on 429 before any delta is emitted", async () => {
     const gemini = createFakeProvider({
       id: "gemini",
-      model: "gemini-3.8-flash",
+      model: "gemini-3.6-flash",
       async *behavior() {
         throw new AiProviderError({
           code: "RATE_LIMITED",
@@ -121,7 +121,7 @@ describe("AiProviderRouter", () => {
     let groqCalled = false;
     const gemini = createFakeProvider({
       id: "gemini",
-      model: "gemini-3.8-flash",
+      model: "gemini-3.6-flash",
       async *behavior() {
         yield { type: "delta", text: "Partial " };
         throw new AiProviderError({
@@ -161,7 +161,7 @@ describe("AiProviderRouter", () => {
     let groqCalled = false;
     const gemini = createFakeProvider({
       id: "gemini",
-      model: "gemini-3.8-flash",
+      model: "gemini-3.6-flash",
       async *behavior() {
         throw new AiProviderError({
           code: "TIMEOUT",
@@ -199,7 +199,7 @@ describe("AiProviderRouter", () => {
     let groqCalled = false;
     const gemini = createFakeProvider({
       id: "gemini",
-      model: "gemini-3.8-flash",
+      model: "gemini-3.6-flash",
       async *behavior() {
         throw new AiProviderError({
           code: "AUTH",
@@ -237,7 +237,7 @@ describe("AiProviderRouter", () => {
   it("skips unconfigured providers and respects explicit groq selection", async () => {
     const gemini = createFakeProvider({
       id: "gemini",
-      model: "gemini-3.8-flash",
+      model: "gemini-3.6-flash",
       configured: false,
       async *behavior() {
         throw new Error("Should not run");
@@ -269,7 +269,7 @@ describe("AiProviderRouter", () => {
   it("throws NOT_CONFIGURED when no providers are configured", async () => {
     const gemini = createFakeProvider({
       id: "gemini",
-      model: "gemini-3.8-flash",
+      model: "gemini-3.6-flash",
       configured: false,
       async *behavior() {},
     });
@@ -292,7 +292,7 @@ describe("AiProviderRouter", () => {
     const controller = new AbortController();
     const gemini = createFakeProvider({
       id: "gemini",
-      model: "gemini-3.8-flash",
+      model: "gemini-3.6-flash",
       async *behavior() {
         controller.abort();
         throw new AiProviderError({
