@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import tech.tushardevx01.ari.core.ui.icons.AriIcons
 import tech.tushardevx01.ari.core.ui.theme.AriTheme
@@ -47,6 +50,9 @@ import tech.tushardevx01.ari.presentation.settings.components.SettingsRowDivider
 import tech.tushardevx01.ari.presentation.settings.components.SettingsSection
 import tech.tushardevx01.ari.presentation.settings.components.SettingsSliderRow
 import tech.tushardevx01.ari.presentation.settings.components.SettingsToggleRow
+import tech.tushardevx01.ari.presentation.settings.components.StatusPill
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 @Composable
@@ -56,14 +62,23 @@ fun SettingsScreen(
     onThemeModeSelected: (ThemeMode) -> Unit,
     onAccentSelected: (AccentOption) -> Unit,
     onProviderSelected: (AiProviderOption) -> Unit,
+    onFallbackEnabledChanged: (Boolean) -> Unit,
+    onBackendUrlSaved: (String) -> Unit,
+    onCheckBackendHealth: () -> Unit,
+    onSignIn: (String) -> Unit,
+    onSignOut: () -> Unit,
     onSpeechRateChanged: (Float) -> Unit,
     onSpeechPitchChanged: (Float) -> Unit,
     onSpokenRepliesChanged: (Boolean) -> Unit,
     onHapticsChanged: (Boolean) -> Unit,
-    onClearConversation: () -> Unit,
+    onClearLocalSession: () -> Unit,
+    onDeleteCloudHistory: () -> Unit,
 ) {
     val colors = AriTheme.colors
-    var showClearDialog by remember { mutableStateOf(false) }
+    var showClearLocalDialog by remember { mutableStateOf(false) }
+    var showDeleteCloudDialog by remember { mutableStateOf(false) }
+    var showBackendUrlDialog by remember { mutableStateOf(false) }
+    var showSignInDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -104,7 +119,7 @@ fun SettingsScreen(
                     color = colors.textPrimary,
                 )
                 Text(
-                    text = "Configure ARI preferences",
+                    text = "Configure ARI providers and preferences",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textTertiary,
                 )
@@ -129,12 +144,137 @@ fun SettingsScreen(
                             subtitle = option.subtitle,
                             selected = uiState.preferences.selectedProvider == option,
                             enabled = option.isAvailable,
-                            badge = if (option.isAvailable) null else "Planned",
+                            badge = if (option == AiProviderOption.NONE) "Offline" else null,
                             onClick = { onProviderSelected(option) },
                         )
-                        if (index < uiState.providerOptions.lastIndex) {
-                            SettingsRowDivider()
+                        SettingsRowDivider()
+                    }
+                    SettingsToggleRow(
+                        title = "Automatic Fallback",
+                        subtitle = "Switch between Gemini and Groq if a provider fails before responding",
+                        checked = uiState.preferences.fallbackEnabled,
+                        onCheckedChange = onFallbackEnabledChanged,
+                    )
+                }
+            }
+
+            item(key = "backend") {
+                val expiryFormatter = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
+                val expiryLabel = uiState.sessionExpiresAtEpochSeconds?.let {
+                    expiryFormatter.format(Date(it * 1_000L))
+                }
+                SettingsSection(title = "Backend Connection") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showBackendUrlDialog = true }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "Backend URL",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.textPrimary,
+                            )
+                            Text(
+                                text = uiState.preferences.backendUrl.ifBlank {
+                                    "Not configured — tap to enter your HTTPS endpoint"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary,
+                            )
                         }
+                        StatusPill(
+                            text = if (uiState.preferences.backendUrl.isBlank()) "Unset" else "Set",
+                            tint = if (uiState.preferences.backendUrl.isBlank()) colors.textTertiary else colors.accentPrimary,
+                        )
+                    }
+
+                    SettingsRowDivider()
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !uiState.isAuthBusy) {
+                                if (uiState.isSignedIn) onSignOut() else showSignInDialog = true
+                            }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = if (uiState.isSignedIn) "Session Active (Sign Out)" else "Sign In with Access Code",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.textPrimary,
+                            )
+                            Text(
+                                text = if (uiState.isSignedIn) {
+                                    "Encrypted via Keystore · Expires ${expiryLabel ?: "soon"}"
+                                } else {
+                                    "Exchanges your private access code for a short-lived token"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary,
+                            )
+                        }
+                        StatusPill(
+                            text = if (uiState.isSignedIn) "Signed in" else "Signed out",
+                            tint = if (uiState.isSignedIn) colors.success else colors.textTertiary,
+                        )
+                    }
+
+                    SettingsRowDivider()
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                enabled = uiState.preferences.backendUrl.isNotBlank() && !uiState.isCheckingHealth,
+                                onClick = onCheckBackendHealth,
+                            )
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = if (uiState.isCheckingHealth) "Checking Backend…" else "Check Backend Health",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.textPrimary,
+                            )
+                            val caps = uiState.backendCapabilities
+                            Text(
+                                text = if (caps != null) {
+                                    "Gemini: ${if (caps.geminiAvailable) caps.geminiModel else "off"} · Groq: ${if (caps.groqAvailable) caps.groqModel else "off"} · DB: ${if (caps.databaseAvailable) "ready" else "off"}"
+                                } else {
+                                    "Calls GET /api/health (never returns secrets)"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary,
+                            )
+                        }
+                    }
+
+                    if (uiState.authFeedback != null || uiState.authError != null) {
+                        SettingsRowDivider()
+                        Text(
+                            text = uiState.authError ?: uiState.authFeedback.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (uiState.authError != null) colors.danger else colors.success,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        )
                     }
                 }
             }
@@ -195,7 +335,7 @@ fun SettingsScreen(
 
             item(key = "privacy") {
                 SettingsSection(title = "Privacy & Permissions") {
-                    uiState.permissions.forEachIndexed { index, entry ->
+                    uiState.permissions.forEach { entry ->
                         PermissionStatusRow(
                             title = entry.title,
                             description = entry.description,
@@ -208,23 +348,26 @@ fun SettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable(enabled = uiState.messageCount > 0) {
-                                showClearDialog = true
+                                showClearLocalDialog = true
                             }
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
                             Text(
-                                text = "Clear Session Messages",
+                                text = "Clear Local Session",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = if (uiState.messageCount > 0) colors.danger else colors.textTertiary,
+                                color = if (uiState.messageCount > 0) colors.textPrimary else colors.textTertiary,
                             )
                             Text(
                                 text = if (uiState.messageCount > 0) {
-                                    "${uiState.messageCount} item(s) in current local session"
+                                    "Clears ${uiState.messageCount} cached message(s) on this device only. Cloud history stays intact."
                                 } else {
-                                    "No messages in current session"
+                                    "No cached messages in current local session"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.textTertiary,
@@ -233,7 +376,54 @@ fun SettingsScreen(
                         Icon(
                             imageVector = AriIcons.Trash,
                             contentDescription = null,
-                            tint = if (uiState.messageCount > 0) colors.danger else colors.textTertiary,
+                            tint = if (uiState.messageCount > 0) colors.textSecondary else colors.textTertiary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+
+                    SettingsRowDivider()
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = uiState.isSignedIn && uiState.cloudConversationCount > 0) {
+                                showDeleteCloudDialog = true
+                            }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "Delete All Cloud History",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (uiState.isSignedIn && uiState.cloudConversationCount > 0) {
+                                    colors.danger
+                                } else {
+                                    colors.textTertiary
+                                },
+                            )
+                            Text(
+                                text = if (uiState.isSignedIn) {
+                                    "Permanently deletes ${uiState.cloudConversationCount} conversation(s) from Neon PostgreSQL."
+                                } else {
+                                    "Sign in to manage cloud conversation history."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textTertiary,
+                            )
+                        }
+                        Icon(
+                            imageVector = AriIcons.Trash,
+                            contentDescription = null,
+                            tint = if (uiState.isSignedIn && uiState.cloudConversationCount > 0) {
+                                colors.danger
+                            } else {
+                                colors.textTertiary
+                            },
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -271,28 +461,135 @@ fun SettingsScreen(
         }
     }
 
-    if (showClearDialog) {
+    if (showBackendUrlDialog) {
+        var draftUrl by remember(uiState.preferences.backendUrl) {
+            mutableStateOf(uiState.preferences.backendUrl)
+        }
         AlertDialog(
-            onDismissRequest = { showClearDialog = false },
+            onDismissRequest = { showBackendUrlDialog = false },
             containerColor = colors.surfaceElevated,
             titleContentColor = colors.textPrimary,
             textContentColor = colors.textSecondary,
-            title = { Text("Clear session messages?") },
+            title = { Text("ARI Backend URL") },
             text = {
-                Text("This removes all locally stored messages from the current session. No data leaves this device.")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter your deployed HTTPS Vercel URL (no provider API keys needed here).")
+                    OutlinedTextField(
+                        value = draftUrl,
+                        onValueChange = { draftUrl = it },
+                        placeholder = { Text("https://your-ari-backend.vercel.app") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        showClearDialog = false
-                        onClearConversation()
+                        showBackendUrlDialog = false
+                        onBackendUrlSaved(draftUrl)
                     },
                 ) {
-                    Text("Clear", color = colors.danger)
+                    Text("Save", color = colors.accentPrimary)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearDialog = false }) {
+                TextButton(onClick = { showBackendUrlDialog = false }) {
+                    Text("Cancel", color = colors.textSecondary)
+                }
+            },
+        )
+    }
+
+    if (showSignInDialog) {
+        var draftCode by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showSignInDialog = false },
+            containerColor = colors.surfaceElevated,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = { Text("Sign In to ARI") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Your access code is exchanged once for a short-lived signed token stored with Android Keystore.")
+                    OutlinedTextField(
+                        value = draftCode,
+                        onValueChange = { draftCode = it },
+                        placeholder = { Text("Private access code") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSignInDialog = false
+                        onSignIn(draftCode)
+                    },
+                ) {
+                    Text("Sign In", color = colors.accentPrimary)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSignInDialog = false }) {
+                    Text("Cancel", color = colors.textSecondary)
+                }
+            },
+        )
+    }
+
+    if (showClearLocalDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearLocalDialog = false },
+            containerColor = colors.surfaceElevated,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = { Text("Clear local session?") },
+            text = {
+                Text("This only clears messages cached on this device and starts a fresh thread. Your saved cloud history in Neon PostgreSQL will not be deleted.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearLocalDialog = false
+                        onClearLocalSession()
+                    },
+                ) {
+                    Text("Clear Local", color = colors.accentPrimary)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearLocalDialog = false }) {
+                    Text("Cancel", color = colors.textSecondary)
+                }
+            },
+        )
+    }
+
+    if (showDeleteCloudDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteCloudDialog = false },
+            containerColor = colors.surfaceElevated,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = { Text("Delete all cloud history?") },
+            text = {
+                Text("This permanently deletes all saved conversations and messages from your Neon PostgreSQL backend. This action cannot be undone.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteCloudDialog = false
+                        onDeleteCloudHistory()
+                    },
+                ) {
+                    Text("Delete Forever", color = colors.danger)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteCloudDialog = false }) {
                     Text("Cancel", color = colors.textSecondary)
                 }
             },

@@ -19,6 +19,12 @@ class UpdatePreferencesUseCase(
         }
     }
 
+    suspend fun setFallbackEnabled(enabled: Boolean) =
+        preferencesRepository.updateFallbackEnabled(enabled)
+
+    suspend fun setBackendUrl(url: String) =
+        preferencesRepository.updateBackendUrl(url)
+
     suspend fun setSpeechRate(rate: Float) =
         preferencesRepository.updateSpeechRate(rate.coerceIn(0.6f, 1.6f))
 

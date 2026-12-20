@@ -305,4 +305,101 @@ object AriIcons {
             }
         }.build()
     }
+
+    val History: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "AriHistory",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 1.75f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(4f, 6f)
+                horizontalLineToRelative(16f)
+                moveTo(4f, 12f)
+                horizontalLineToRelative(11f)
+                moveTo(4f, 18f)
+                horizontalLineToRelative(14f)
+            }
+        }.build()
+    }
+
+    val Plus: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "AriPlus",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(12f, 5f)
+                verticalLineToRelative(14f)
+                moveTo(5f, 12f)
+                horizontalLineToRelative(14f)
+            }
+        }.build()
+    }
+
+    val Stop: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "AriStop",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(
+                fill = SolidColor(Color.White),
+                stroke = null,
+            ) {
+                moveTo(8f, 8f)
+                horizontalLineToRelative(8f)
+                verticalLineToRelative(8f)
+                horizontalLineToRelative(-8f)
+                close()
+            }
+        }.build()
+    }
+
+    val Refresh: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "AriRefresh",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 1.85f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(20f, 11f)
+                arcToRelative(8f, 8f, 0f, false, false, -14.3f, -4.8f)
+                lineTo(4f, 8f)
+                moveTo(4f, 4f)
+                verticalLineToRelative(4f)
+                horizontalLineToRelative(4f)
+                moveTo(4f, 13f)
+                arcToRelative(8f, 8f, 0f, false, false, 14.3f, 4.8f)
+                lineTo(20f, 16f)
+            }
+        }.build()
+    }
 }

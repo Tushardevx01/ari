@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import tech.tushardevx01.ari.BuildConfig
 import tech.tushardevx01.ari.domain.model.AccentOption
 import tech.tushardevx01.ari.domain.model.AiProviderOption
 import tech.tushardevx01.ari.domain.model.ThemeMode
@@ -36,6 +37,17 @@ class SharedPreferencesRepository(
     override suspend fun updateSelectedProvider(provider: AiProviderOption) {
         prefs.edit().putString(KEY_PROVIDER_ID, provider.id).apply()
         _preferences.update { it.copy(selectedProvider = provider) }
+    }
+
+    override suspend fun updateFallbackEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_FALLBACK_ENABLED, enabled).apply()
+        _preferences.update { it.copy(fallbackEnabled = enabled) }
+    }
+
+    override suspend fun updateBackendUrl(url: String) {
+        val normalized = url.trim().removeSuffix("/")
+        prefs.edit().putString(KEY_BACKEND_URL, normalized).apply()
+        _preferences.update { it.copy(backendUrl = normalized) }
     }
 
     override suspend fun updateSpeechRate(rate: Float) {
@@ -70,15 +82,20 @@ class SharedPreferencesRepository(
         val accentOption =
             AccentOption.entries.firstOrNull { it.name == accentName } ?: AccentOption.CYAN
 
-        val providerId = prefs.getString(KEY_PROVIDER_ID, AiProviderOption.NONE.id)
+        val providerId = prefs.getString(KEY_PROVIDER_ID, AiProviderOption.AUTO.id)
         val provider = AiProviderOption.entries.firstOrNull {
             it.id == providerId && it.isAvailable
-        } ?: AiProviderOption.NONE
+        } ?: AiProviderOption.AUTO
+
+        val savedBackendUrl = prefs.getString(KEY_BACKEND_URL, null)
+        val backendUrl = savedBackendUrl ?: BuildConfig.ARI_BACKEND_URL
 
         return UserPreferences(
             themeMode = themeMode,
             accentOption = accentOption,
             selectedProvider = provider,
+            fallbackEnabled = prefs.getBoolean(KEY_FALLBACK_ENABLED, true),
+            backendUrl = backendUrl,
             voicePreferences = VoicePreferences(
                 speechRate = prefs.getFloat(KEY_SPEECH_RATE, 1.0f),
                 speechPitch = prefs.getFloat(KEY_SPEECH_PITCH, 1.0f),
@@ -93,6 +110,8 @@ class SharedPreferencesRepository(
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_ACCENT_OPTION = "accent_option"
         const val KEY_PROVIDER_ID = "ai_provider_id"
+        const val KEY_FALLBACK_ENABLED = "ai_fallback_enabled"
+        const val KEY_BACKEND_URL = "ai_backend_url"
         const val KEY_SPEECH_RATE = "voice_speech_rate"
         const val KEY_SPEECH_PITCH = "voice_speech_pitch"
         const val KEY_SPOKEN_REPLIES = "voice_spoken_replies"

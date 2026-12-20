@@ -1,22 +1,21 @@
 package tech.tushardevx01.ari.ai
 
-sealed interface AiEngineResult {
-    data class NotConfigured(val notice: String) : AiEngineResult
-    data class Reply(val text: String) : AiEngineResult
-    data class Error(val message: String) : AiEngineResult
-}
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 interface AiEngine {
     val providerId: String
-    suspend fun respond(prompt: String): AiEngineResult
+    fun streamResponse(request: AiChatRequest): Flow<AiStreamEvent>
 }
 
 class UnconfiguredAiEngine : AiEngine {
     override val providerId: String = "none"
 
-    override suspend fun respond(prompt: String): AiEngineResult {
-        return AiEngineResult.NotConfigured(
-            notice = "No AI provider is connected yet. Your message is stored in this local session only.",
+    override fun streamResponse(request: AiChatRequest): Flow<AiStreamEvent> {
+        return flowOf(
+            AiStreamEvent.NotConfigured(
+                notice = "Local Only mode is active. Switch provider to Auto, Gemini, or Groq in Settings to connect to your backend.",
+            ),
         )
     }
 }
