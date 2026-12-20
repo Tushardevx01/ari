@@ -21,11 +21,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +43,7 @@ import tech.tushardevx01.ari.core.ui.components.AriBrandMark
 import tech.tushardevx01.ari.core.ui.icons.AriIcons
 import tech.tushardevx01.ari.core.ui.theme.AriTheme
 import tech.tushardevx01.ari.domain.model.AssistantState
+import tech.tushardevx01.ari.presentation.assistant.components.ConversationHistorySheet
 import tech.tushardevx01.ari.presentation.assistant.components.MessageInputBar
 import tech.tushardevx01.ari.presentation.assistant.components.MessageList
 import tech.tushardevx01.ari.presentation.assistant.components.StateIndicatorRow
@@ -48,12 +54,19 @@ fun AssistantScreen(
     uiState: AssistantUiState,
     onInputTextChanged: (String) -> Unit,
     onSendMessage: () -> Unit,
+    onStopGeneration: () -> Unit,
+    onRetryMessage: (prompt: String, failedMessageId: String) -> Unit,
     onVoiceButtonTapped: () -> Unit,
     onStateSelected: (AssistantState) -> Unit,
-    onClearConversation: () -> Unit,
+    onClearLocalSession: () -> Unit,
+    onRefreshHistory: () -> Unit,
+    onNewConversation: () -> Unit,
+    onOpenConversation: (String) -> Unit,
+    onDeleteCloudConversation: (String) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val colors = AriTheme.colors
+    var showHistorySheet by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -65,8 +78,13 @@ fun AssistantScreen(
     ) {
         AssistantTopBar(
             assistantState = uiState.assistantState,
+            modeLabel = uiState.statusBadgeLabel,
             showClear = uiState.hasMessages,
-            onClear = onClearConversation,
+            onOpenHistory = {
+                onRefreshHistory()
+                showHistorySheet = true
+            },
+            onClear = onClearLocalSession,
             onOpenSettings = onOpenSettings,
         )
 
@@ -83,6 +101,8 @@ fun AssistantScreen(
             if (hasMessages) {
                 ActiveConversationContent(
                     uiState = uiState,
+                    onRetryMessage = onRetryMessage,
+                    onStopGeneration = onStopGeneration,
                     onVoiceButtonTapped = onVoiceButtonTapped,
                     onStateSelected = onStateSelected,
                 )
@@ -103,12 +123,29 @@ fun AssistantScreen(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
         )
     }
+
+    if (showHistorySheet) {
+        ConversationHistorySheet(
+            conversations = uiState.conversations,
+            activeConversationId = uiState.activeConversationId,
+            isSignedIn = uiState.isSignedIn,
+            isLoading = uiState.isHistoryLoading,
+            errorMessage = uiState.historyError,
+            onDismiss = { showHistorySheet = false },
+            onNewConversation = onNewConversation,
+            onRefresh = onRefreshHistory,
+            onOpenConversation = onOpenConversation,
+            onDeleteConversation = onDeleteCloudConversation,
+        )
+    }
 }
 
 @Composable
 private fun AssistantTopBar(
     assistantState: AssistantState,
+    modeLabel: String,
     showClear: Boolean,
+    onOpenHistory: () -> Unit,
     onClear: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -133,7 +170,7 @@ private fun AssistantTopBar(
                     color = colors.textPrimary,
                 )
                 Text(
-                    text = "${assistantState.displayLabel} · Local",
+                    text = "${assistantState.displayLabel} · $modeLabel",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.textTertiary,
                 )
@@ -144,10 +181,15 @@ private fun AssistantTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            TopBarIconButton(
+                icon = AriIcons.History,
+                contentDescription = "Conversation history",
+                onClick = onOpenHistory,
+            )
             if (showClear) {
                 TopBarIconButton(
                     icon = AriIcons.Trash,
-                    contentDescription = "Clear conversation",
+                    contentDescription = "Clear local session",
                     onClick = onClear,
                 )
             }
@@ -255,6 +297,8 @@ private fun EmptyAssistantStage(
 @Composable
 private fun ActiveConversationContent(
     uiState: AssistantUiState,
+    onRetryMessage: (prompt: String, failedMessageId: String) -> Unit,
+    onStopGeneration: () -> Unit,
     onVoiceButtonTapped: () -> Unit,
     onStateSelected: (AssistantState) -> Unit,
 ) {
@@ -263,6 +307,7 @@ private fun ActiveConversationContent(
     Column(modifier = Modifier.fillMaxSize()) {
         MessageList(
             messages = uiState.messages,
+            onRetry = onRetryMessage,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
@@ -292,15 +337,48 @@ private fun ActiveConversationContent(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = uiState.assistantState.displayLabel,
+                        text = if (uiState.isGenerating) {
+                            "${uiState.assistantState.displayLabel} · ${uiState.statusBadgeLabel}"
+                        } else {
+                            uiState.assistantState.displayLabel
+                        },
                         style = MaterialTheme.typography.titleSmall,
                         color = colors.textPrimary,
                     )
                     Text(
-                        text = uiState.assistantState.statusDetail,
+                        text = if (uiState.isGenerating) {
+                            "Streaming response from ARI backend…"
+                        } else {
+                            uiState.assistantState.statusDetail
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textTertiary,
                     )
+                }
+
+                if (uiState.isGenerating) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(colors.surfaceElevated)
+                            .border(1.dp, colors.borderStrong, RoundedCornerShape(50))
+                            .clickable(onClick = onStopGeneration)
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = AriIcons.Stop,
+                            contentDescription = null,
+                            tint = colors.accentPrimary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = "Stop",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.textPrimary,
+                        )
+                    }
                 }
             }
 

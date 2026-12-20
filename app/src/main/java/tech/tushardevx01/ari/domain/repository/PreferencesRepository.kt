@@ -11,6 +11,8 @@ interface PreferencesRepository {
     suspend fun updateThemeMode(mode: ThemeMode)
     suspend fun updateAccentOption(option: AccentOption)
     suspend fun updateSelectedProvider(provider: AiProviderOption)
+    suspend fun updateFallbackEnabled(enabled: Boolean)
+    suspend fun updateBackendUrl(url: String)
     suspend fun updateSpeechRate(rate: Float)
     suspend fun updateSpeechPitch(pitch: Float)
     suspend fun updateSpokenRepliesEnabled(enabled: Boolean)

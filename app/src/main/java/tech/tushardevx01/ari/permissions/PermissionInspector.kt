@@ -8,29 +8,29 @@ interface PermissionInspector {
 }
 
 /**
- * Read-only inspector for Phase 2.
- * No dangerous permissions are declared in AndroidManifest.xml yet.
+ * Read-only inspector for Phase 3.
+ * Only INTERNET is declared so ARI can talk to its authenticated HTTPS backend.
  */
-class Phase2PermissionInspector : PermissionInspector {
+class AriPermissionInspector : PermissionInspector {
     override fun inspectDeclaredPermissions(): List<PermissionEntry> = listOf(
+        PermissionEntry(
+            title = "Network Access",
+            description = "Declared for authenticated HTTPS calls to your ARI backend only. No provider API keys live in this app.",
+            state = PermissionState.GRANTED,
+        ),
         PermissionEntry(
             title = "Microphone",
             description = "Not declared in manifest. Will be requested only when voice input is implemented.",
             state = PermissionState.NOT_REQUESTED,
         ),
         PermissionEntry(
-            title = "Network Access",
-            description = "Not declared in manifest. No external AI provider calls are made in this build.",
-            state = PermissionState.DISABLED,
-        ),
-        PermissionEntry(
-            title = "Local Preferences",
-            description = "Stores theme, accent, and voice tuning on this device only.",
+            title = "Secure Session Storage",
+            description = "Session token is encrypted with Android Keystore (AES-256-GCM) and cleared on sign-out or expiration.",
             state = PermissionState.GRANTED,
         ),
         PermissionEntry(
-            title = "Conversation History",
-            description = "Held in memory for the current session only. Cleared when the app closes.",
+            title = "Cloud Conversation Sync",
+            description = "Conversations persist on your Neon PostgreSQL backend when signed in, with a bounded local cache.",
             state = PermissionState.GRANTED,
         ),
     )

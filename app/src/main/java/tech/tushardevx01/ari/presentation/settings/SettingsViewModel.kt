@@ -2,26 +2,37 @@ package tech.tushardevx01.ari.presentation.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import tech.tushardevx01.ari.ai.AriBackendApi
+import tech.tushardevx01.ari.ai.BackendCapabilities
+import tech.tushardevx01.ari.core.result.AriResult
+import tech.tushardevx01.ari.data.security.SessionStore
 import tech.tushardevx01.ari.device.DeviceInfoProvider
 import tech.tushardevx01.ari.domain.model.AccentOption
 import tech.tushardevx01.ari.domain.model.AiProviderOption
 import tech.tushardevx01.ari.domain.model.ThemeMode
+import tech.tushardevx01.ari.domain.repository.ConversationRepository
 import tech.tushardevx01.ari.domain.usecase.ClearConversationUseCase
 import tech.tushardevx01.ari.domain.usecase.ObserveConversationUseCase
 import tech.tushardevx01.ari.domain.usecase.ObservePreferencesUseCase
+import tech.tushardevx01.ari.domain.usecase.SyncCloudConversationsUseCase
 import tech.tushardevx01.ari.domain.usecase.UpdatePreferencesUseCase
 import tech.tushardevx01.ari.permissions.PermissionInspector
 
 class SettingsViewModel(
-    observePreferencesUseCase: ObservePreferencesUseCase,
+    private val observePreferencesUseCase: ObservePreferencesUseCase,
     observeConversationUseCase: ObserveConversationUseCase,
+    private val conversationRepository: ConversationRepository,
     private val updatePreferencesUseCase: UpdatePreferencesUseCase,
     private val clearConversationUseCase: ClearConversationUseCase,
+    private val syncCloudConversationsUseCase: SyncCloudConversationsUseCase,
+    private val backendApi: AriBackendApi,
+    private val sessionStore: SessionStore,
     permissionInspector: PermissionInspector,
     deviceInfoProvider: DeviceInfoProvider,
 ) : ViewModel() {
@@ -29,15 +40,51 @@ class SettingsViewModel(
     private val permissions = permissionInspector.inspectDeclaredPermissions()
     private val deviceMetadata = deviceInfoProvider.getMetadata()
 
+    private val isAuthBusy = MutableStateFlow(false)
+    private val authFeedback = MutableStateFlow<String?>(null)
+    private val authError = MutableStateFlow<String?>(null)
+    private val isCheckingHealth = MutableStateFlow(false)
+    private val backendCapabilities = MutableStateFlow<BackendCapabilities?>(null)
+
+    private data class BackendState(
+        val isAuthBusy: Boolean,
+        val authFeedback: String?,
+        val authError: String?,
+        val isCheckingHealth: Boolean,
+        val capabilities: BackendCapabilities?,
+    )
+
+    private val backendFlow = combine(
+        isAuthBusy,
+        authFeedback,
+        authError,
+        isCheckingHealth,
+        backendCapabilities,
+    ) { busy, feedback, error, checking, caps ->
+        BackendState(busy, feedback, error, checking, caps)
+    }
+
     val uiState: StateFlow<SettingsUiState> = combine(
         observePreferencesUseCase(),
         observeConversationUseCase(),
-    ) { preferences, messages ->
+        conversationRepository.conversations,
+        sessionStore.sessionFlow,
+        backendFlow,
+    ) { preferences, messages, cloudList, session, backend ->
+        val validSession = session?.takeUnless { it.isExpired() }
         SettingsUiState(
             preferences = preferences,
             permissions = permissions,
             deviceMetadata = deviceMetadata,
             messageCount = messages.size,
+            cloudConversationCount = cloudList.size,
+            isSignedIn = validSession != null,
+            sessionExpiresAtEpochSeconds = validSession?.expiresAtEpochSeconds,
+            isAuthBusy = backend.isAuthBusy,
+            authFeedback = backend.authFeedback,
+            authError = backend.authError,
+            isCheckingHealth = backend.isCheckingHealth,
+            backendCapabilities = backend.capabilities,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -62,6 +109,79 @@ class SettingsViewModel(
         viewModelScope.launch { updatePreferencesUseCase.setSelectedProvider(provider) }
     }
 
+    fun onFallbackEnabledChanged(enabled: Boolean) {
+        viewModelScope.launch { updatePreferencesUseCase.setFallbackEnabled(enabled) }
+    }
+
+    fun onBackendUrlSaved(url: String) {
+        authError.value = null
+        authFeedback.value = null
+        backendCapabilities.value = null
+        viewModelScope.launch {
+            updatePreferencesUseCase.setBackendUrl(url)
+            authFeedback.value = if (url.isBlank()) "Backend URL cleared." else "Backend URL saved."
+        }
+    }
+
+    fun onCheckBackendHealth() {
+        val url = observePreferencesUseCase().value.backendUrl
+        viewModelScope.launch {
+            isCheckingHealth.value = true
+            authError.value = null
+            authFeedback.value = null
+            when (val result = backendApi.checkHealth(url)) {
+                is AriResult.Success -> {
+                    backendCapabilities.value = result.data
+                    authFeedback.value = "Backend reachable."
+                }
+                is AriResult.Failure -> {
+                    backendCapabilities.value = null
+                    authError.value = result.reason
+                }
+            }
+            isCheckingHealth.value = false
+        }
+    }
+
+    fun onSignIn(accessCode: String) {
+        val url = observePreferencesUseCase().value.backendUrl
+        if (accessCode.isBlank()) {
+            authError.value = "Enter your ARI access code."
+            return
+        }
+        viewModelScope.launch {
+            isAuthBusy.value = true
+            authError.value = null
+            authFeedback.value = null
+            when (val result = backendApi.createSession(url, accessCode)) {
+                is AriResult.Success -> {
+                    sessionStore.save(result.data)
+                    authFeedback.value = "Signed in securely via Android Keystore."
+                    syncCloudConversationsUseCase.refreshList()
+                }
+                is AriResult.Failure -> {
+                    authError.value = result.reason
+                }
+            }
+            isAuthBusy.value = false
+        }
+    }
+
+    fun onSignOut() {
+        val url = observePreferencesUseCase().value.backendUrl
+        val current = sessionStore.getValidSession()
+        viewModelScope.launch {
+            isAuthBusy.value = true
+            authError.value = null
+            if (current != null && url.isNotBlank()) {
+                backendApi.logout(url, current.token)
+            }
+            sessionStore.clear()
+            authFeedback.value = "Signed out. Encrypted session token removed."
+            isAuthBusy.value = false
+        }
+    }
+
     fun onSpeechRateChanged(rate: Float) {
         viewModelScope.launch { updatePreferencesUseCase.setSpeechRate(rate) }
     }
@@ -78,7 +198,24 @@ class SettingsViewModel(
         viewModelScope.launch { updatePreferencesUseCase.setHapticsEnabled(enabled) }
     }
 
-    fun onClearConversation() {
-        viewModelScope.launch { clearConversationUseCase() }
+    fun onClearLocalSession() {
+        viewModelScope.launch {
+            clearConversationUseCase()
+            authFeedback.value = "Local session cleared. Cloud history was not deleted."
+        }
+    }
+
+    fun onDeleteCloudHistory() {
+        viewModelScope.launch {
+            authError.value = null
+            when (val result = syncCloudConversationsUseCase.deleteAllCloudHistory()) {
+                is AriResult.Success -> {
+                    authFeedback.value = "Deleted ${result.data} conversation(s) from cloud history."
+                }
+                is AriResult.Failure -> {
+                    authError.value = result.reason
+                }
+            }
+        }
     }
 }

@@ -2,10 +2,8 @@ package tech.tushardevx01.ari
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -17,19 +15,25 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import tech.tushardevx01.ari.ai.AriBackendApi
+import tech.tushardevx01.ari.ai.AiStreamEvent
+import tech.tushardevx01.ari.ai.BackendCapabilities
 import tech.tushardevx01.ari.ai.UnconfiguredAiEngine
+import tech.tushardevx01.ari.core.result.AriResult
 import tech.tushardevx01.ari.core.time.Clock
 import tech.tushardevx01.ari.data.local.InMemoryConversationRepository
-import tech.tushardevx01.ari.domain.model.AccentOption
+import tech.tushardevx01.ari.data.security.InMemorySessionStore
+import tech.tushardevx01.ari.data.security.StoredSession
 import tech.tushardevx01.ari.domain.model.AiProviderOption
 import tech.tushardevx01.ari.domain.model.AssistantState
-import tech.tushardevx01.ari.domain.model.ThemeMode
+import tech.tushardevx01.ari.domain.model.ConversationMessage
+import tech.tushardevx01.ari.domain.model.ConversationSummary
 import tech.tushardevx01.ari.domain.model.UserPreferences
-import tech.tushardevx01.ari.domain.repository.PreferencesRepository
 import tech.tushardevx01.ari.domain.usecase.ClearConversationUseCase
 import tech.tushardevx01.ari.domain.usecase.ObserveConversationUseCase
 import tech.tushardevx01.ari.domain.usecase.ObservePreferencesUseCase
 import tech.tushardevx01.ari.domain.usecase.SendUserMessageUseCase
+import tech.tushardevx01.ari.domain.usecase.SyncCloudConversationsUseCase
 import tech.tushardevx01.ari.presentation.assistant.AssistantViewModel
 import tech.tushardevx01.ari.voice.PreviewVoiceController
 
@@ -49,18 +53,32 @@ class AssistantViewModelTest {
     }
 
     @Test
-    fun sendMessageUpdatesStateAndClearsDraft() = runTest {
+    fun sendMessageUpdatesStateClearsDraftAndSupportsLocalClear() = runTest {
         val conversationRepository = InMemoryConversationRepository()
-        val preferencesRepository = FakePreferencesRepository()
+        val preferencesRepository = AiProviderRouterTest.TestPreferencesRepository(
+            UserPreferences(selectedProvider = AiProviderOption.NONE),
+        )
+        val sessionStore = InMemorySessionStore()
+        val noOpApi = NoOpBackendApi()
+
         val viewModel = AssistantViewModel(
             observeConversationUseCase = ObserveConversationUseCase(conversationRepository),
             observePreferencesUseCase = ObservePreferencesUseCase(preferencesRepository),
+            conversationRepository = conversationRepository,
             sendUserMessageUseCase = SendUserMessageUseCase(
                 conversationRepository = conversationRepository,
+                preferencesRepository = preferencesRepository,
                 aiEngine = UnconfiguredAiEngine(),
                 clock = Clock { 5_000L },
             ),
             clearConversationUseCase = ClearConversationUseCase(conversationRepository),
+            syncCloudConversationsUseCase = SyncCloudConversationsUseCase(
+                backendApi = noOpApi,
+                conversationRepository = conversationRepository,
+                preferencesRepository = preferencesRepository,
+                sessionStore = sessionStore,
+            ),
+            sessionStore = sessionStore,
             voiceController = PreviewVoiceController(),
         )
 
@@ -81,7 +99,7 @@ class AssistantViewModelTest {
         advanceUntilIdle()
         assertEquals(AssistantState.LISTENING, viewModel.uiState.value.assistantState)
 
-        viewModel.onClearConversation()
+        viewModel.onClearLocalSession()
         advanceUntilIdle()
         assertTrue(viewModel.uiState.value.messages.isEmpty())
         assertEquals(AssistantState.IDLE, viewModel.uiState.value.assistantState)
@@ -89,40 +107,36 @@ class AssistantViewModelTest {
         collectJob.cancel()
     }
 
-    private class FakePreferencesRepository : PreferencesRepository {
-        private val _preferences = MutableStateFlow(UserPreferences())
-        override val preferences: StateFlow<UserPreferences> = _preferences.asStateFlow()
+    private class NoOpBackendApi : AriBackendApi {
+        override suspend fun checkHealth(baseUrl: String): AriResult<BackendCapabilities> =
+            AriResult.Failure("unused")
 
-        override suspend fun updateThemeMode(mode: ThemeMode) {
-            _preferences.update { it.copy(themeMode = mode) }
-        }
+        override suspend fun createSession(baseUrl: String, accessCode: String): AriResult<StoredSession> =
+            AriResult.Failure("unused")
 
-        override suspend fun updateAccentOption(option: AccentOption) {
-            _preferences.update { it.copy(accentOption = option) }
-        }
+        override suspend fun logout(baseUrl: String, token: String): AriResult<Unit> =
+            AriResult.Success(Unit)
 
-        override suspend fun updateSelectedProvider(provider: AiProviderOption) {
-            _preferences.update { it.copy(selectedProvider = provider) }
-        }
+        override fun streamChat(
+            baseUrl: String,
+            token: String,
+            request: tech.tushardevx01.ari.ai.AiChatRequest,
+        ): Flow<AiStreamEvent> = flowOf()
 
-        override suspend fun updateSpeechRate(rate: Float) {
-            _preferences.update { it.copy(voicePreferences = it.voicePreferences.copy(speechRate = rate)) }
-        }
+        override suspend fun listConversations(baseUrl: String, token: String): AriResult<List<ConversationSummary>> =
+            AriResult.Success(emptyList())
 
-        override suspend fun updateSpeechPitch(pitch: Float) {
-            _preferences.update { it.copy(voicePreferences = it.voicePreferences.copy(speechPitch = pitch)) }
-        }
+        override suspend fun getConversation(
+            baseUrl: String,
+            token: String,
+            conversationId: String,
+        ): AriResult<Pair<ConversationSummary, List<ConversationMessage>>> =
+            AriResult.Failure("unused")
 
-        override suspend fun updateSpokenRepliesEnabled(enabled: Boolean) {
-            _preferences.update {
-                it.copy(voicePreferences = it.voicePreferences.copy(spokenRepliesEnabled = enabled))
-            }
-        }
+        override suspend fun deleteConversation(baseUrl: String, token: String, conversationId: String): AriResult<Boolean> =
+            AriResult.Success(true)
 
-        override suspend fun updateHapticsEnabled(enabled: Boolean) {
-            _preferences.update {
-                it.copy(voicePreferences = it.voicePreferences.copy(hapticsEnabled = enabled))
-            }
-        }
+        override suspend fun deleteAllConversations(baseUrl: String, token: String): AriResult<Int> =
+            AriResult.Success(0)
     }
 }

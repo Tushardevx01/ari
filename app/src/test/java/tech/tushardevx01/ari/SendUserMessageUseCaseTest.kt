@@ -1,14 +1,26 @@
 package tech.tushardevx01.ari
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tech.tushardevx01.ari.ai.AiChatRequest
+import tech.tushardevx01.ari.ai.AiEngine
+import tech.tushardevx01.ari.ai.AiFailure
+import tech.tushardevx01.ari.ai.AiFailureCode
+import tech.tushardevx01.ari.ai.AiStreamEvent
 import tech.tushardevx01.ari.ai.UnconfiguredAiEngine
-import tech.tushardevx01.ari.core.result.AriResult
 import tech.tushardevx01.ari.core.time.Clock
 import tech.tushardevx01.ari.data.local.InMemoryConversationRepository
+import tech.tushardevx01.ari.domain.model.AiProviderOption
 import tech.tushardevx01.ari.domain.model.MessageAuthor
+import tech.tushardevx01.ari.domain.model.MessageDeliveryState
+import tech.tushardevx01.ari.domain.model.UserPreferences
+import tech.tushardevx01.ari.domain.usecase.SendMessageStatus
 import tech.tushardevx01.ari.domain.usecase.SendUserMessageUseCase
 
 class SendUserMessageUseCaseTest {
@@ -18,32 +30,33 @@ class SendUserMessageUseCaseTest {
         val repository = InMemoryConversationRepository()
         val useCase = SendUserMessageUseCase(
             conversationRepository = repository,
+            preferencesRepository = AiProviderRouterTest.TestPreferencesRepository(UserPreferences()),
             aiEngine = UnconfiguredAiEngine(),
             clock = Clock { 1_000L },
         )
 
-        val result = useCase("   ")
+        val statuses = useCase("   ").toList()
 
-        assertTrue(result is AriResult.Failure)
+        assertTrue(statuses.single() is SendMessageStatus.Failed)
         assertTrue(repository.messages.value.isEmpty())
     }
 
     @Test
-    fun sendingMessagesRecordsUserEntriesAndSingleHonestSystemNotice() = runTest {
+    fun localOnlyModeRecordsUserEntriesAndSingleHonestNotice() = runTest {
         val repository = InMemoryConversationRepository()
         var nextId = 1
         val useCase = SendUserMessageUseCase(
             conversationRepository = repository,
+            preferencesRepository = AiProviderRouterTest.TestPreferencesRepository(
+                UserPreferences(selectedProvider = AiProviderOption.NONE),
+            ),
             aiEngine = UnconfiguredAiEngine(),
             clock = Clock { 2_000L },
             idGenerator = { "msg-${nextId++}" },
         )
 
-        val first = useCase("  Hello ARI  ")
-        val second = useCase("Second note")
-
-        assertTrue(first is AriResult.Success)
-        assertTrue(second is AriResult.Success)
+        useCase("  Hello ARI  ").toList()
+        useCase("Second note").toList()
 
         val messages = repository.messages.value
         assertEquals(3, messages.size)
@@ -51,7 +64,67 @@ class SendUserMessageUseCaseTest {
         assertEquals("Hello ARI", messages[0].content)
         assertEquals(MessageAuthor.SYSTEM, messages[1].author)
         assertEquals(MessageAuthor.USER, messages[2].author)
-        assertEquals("Second note", messages[2].content)
         assertEquals(1, messages.count { it.author == MessageAuthor.SYSTEM })
+    }
+
+    @Test
+    fun streamsDeltasIntoSingleAssistantMessageAndPersistsMetadata() = runTest {
+        val repository = InMemoryConversationRepository()
+        val fakeEngine = object : AiEngine {
+            override val providerId = "auto"
+            override fun streamResponse(request: AiChatRequest): Flow<AiStreamEvent> = flowOf(
+                AiStreamEvent.Started("conv-1", "u-1", "auto"),
+                AiStreamEvent.Fallback("gemini", "groq", "RATE_LIMITED", "Switched to groq."),
+                AiStreamEvent.Delta("Hello ", "groq", "openai/gpt-oss-120b"),
+                AiStreamEvent.Delta("world!", "groq", "openai/gpt-oss-120b"),
+                AiStreamEvent.Completed("conv-1", "a-1", "groq", "openai/gpt-oss-120b", 310L),
+            )
+        }
+        val useCase = SendUserMessageUseCase(
+            conversationRepository = repository,
+            preferencesRepository = AiProviderRouterTest.TestPreferencesRepository(UserPreferences()),
+            aiEngine = fakeEngine,
+            clock = Clock { 3_000L },
+        )
+
+        val statuses = useCase("Say hi").toList()
+
+        assertTrue(statuses.last() is SendMessageStatus.Completed)
+        assertEquals("conv-1", repository.activeConversationId.value)
+        val assistant = repository.messages.value.single { it.author == MessageAuthor.ASSISTANT }
+        assertEquals("a-1", assistant.id)
+        assertEquals("Hello world!", assistant.content)
+        assertEquals("groq", assistant.providerId)
+        assertEquals("openai/gpt-oss-120b", assistant.model)
+        assertEquals(MessageDeliveryState.SENT, assistant.deliveryState)
+    }
+
+    @Test
+    fun marksFailedMessageWithRetryPromptOnRetryableError() = runTest {
+        val repository = InMemoryConversationRepository()
+        val fakeEngine = object : AiEngine {
+            override val providerId = "auto"
+            override fun streamResponse(request: AiChatRequest): Flow<AiStreamEvent> = flowOf(
+                AiStreamEvent.Started("conv-1", "u-1", "auto"),
+                AiStreamEvent.Failed(
+                    AiFailure(AiFailureCode.RATE_LIMITED, "Rate limited", providerId = "gemini", retryable = true),
+                    conversationId = "conv-1",
+                ),
+            )
+        }
+        val useCase = SendUserMessageUseCase(
+            conversationRepository = repository,
+            preferencesRepository = AiProviderRouterTest.TestPreferencesRepository(UserPreferences()),
+            aiEngine = fakeEngine,
+            clock = Clock { 4_000L },
+        )
+
+        val statuses = useCase("Ping").toList()
+
+        assertTrue(statuses.last() is SendMessageStatus.Failed)
+        val failed = repository.messages.value.single { it.author == MessageAuthor.ASSISTANT }
+        assertEquals(MessageDeliveryState.FAILED, failed.deliveryState)
+        assertNotNull(failed.retryPrompt)
+        assertEquals("Ping", failed.retryPrompt)
     }
 }

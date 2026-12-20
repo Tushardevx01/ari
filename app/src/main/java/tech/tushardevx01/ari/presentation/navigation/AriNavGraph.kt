@@ -48,8 +48,11 @@ fun AriNavGraph(
                     AssistantViewModel(
                         observeConversationUseCase = appContainer.observeConversationUseCase,
                         observePreferencesUseCase = appContainer.observePreferencesUseCase,
+                        conversationRepository = appContainer.conversationRepository,
                         sendUserMessageUseCase = appContainer.sendUserMessageUseCase,
                         clearConversationUseCase = appContainer.clearConversationUseCase,
+                        syncCloudConversationsUseCase = appContainer.syncCloudConversationsUseCase,
+                        sessionStore = appContainer.sessionStore,
                         voiceController = appContainer.voiceController,
                     )
                 },
@@ -60,9 +63,15 @@ fun AriNavGraph(
                 uiState = uiState,
                 onInputTextChanged = viewModel::onInputTextChanged,
                 onSendMessage = viewModel::onSendMessage,
+                onStopGeneration = viewModel::onStopGeneration,
+                onRetryMessage = viewModel::onRetryMessage,
                 onVoiceButtonTapped = viewModel::onVoiceButtonTapped,
                 onStateSelected = viewModel::onStateSelected,
-                onClearConversation = viewModel::onClearConversation,
+                onClearLocalSession = viewModel::onClearLocalSession,
+                onRefreshHistory = viewModel::refreshCloudConversations,
+                onNewConversation = viewModel::onStartNewConversation,
+                onOpenConversation = viewModel::onOpenConversation,
+                onDeleteCloudConversation = viewModel::onDeleteCloudConversation,
                 onOpenSettings = {
                     navController.navigate(AriDestination.SETTINGS) {
                         launchSingleTop = true
@@ -91,8 +100,12 @@ fun AriNavGraph(
                     SettingsViewModel(
                         observePreferencesUseCase = appContainer.observePreferencesUseCase,
                         observeConversationUseCase = appContainer.observeConversationUseCase,
+                        conversationRepository = appContainer.conversationRepository,
                         updatePreferencesUseCase = appContainer.updatePreferencesUseCase,
                         clearConversationUseCase = appContainer.clearConversationUseCase,
+                        syncCloudConversationsUseCase = appContainer.syncCloudConversationsUseCase,
+                        backendApi = appContainer.backendApi,
+                        sessionStore = appContainer.sessionStore,
                         permissionInspector = appContainer.permissionInspector,
                         deviceInfoProvider = appContainer.deviceInfoProvider,
                     )
@@ -106,11 +119,17 @@ fun AriNavGraph(
                 onThemeModeSelected = viewModel::onThemeModeSelected,
                 onAccentSelected = viewModel::onAccentSelected,
                 onProviderSelected = viewModel::onProviderSelected,
+                onFallbackEnabledChanged = viewModel::onFallbackEnabledChanged,
+                onBackendUrlSaved = viewModel::onBackendUrlSaved,
+                onCheckBackendHealth = viewModel::onCheckBackendHealth,
+                onSignIn = viewModel::onSignIn,
+                onSignOut = viewModel::onSignOut,
                 onSpeechRateChanged = viewModel::onSpeechRateChanged,
                 onSpeechPitchChanged = viewModel::onSpeechPitchChanged,
                 onSpokenRepliesChanged = viewModel::onSpokenRepliesChanged,
                 onHapticsChanged = viewModel::onHapticsChanged,
-                onClearConversation = viewModel::onClearConversation,
+                onClearLocalSession = viewModel::onClearLocalSession,
+                onDeleteCloudHistory = viewModel::onDeleteCloudHistory,
             )
         }
     }

@@ -15,6 +15,13 @@ android {
         versionName = "0.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Non-secret backend URL only. Never embed provider API keys or access codes in the APK.
+        val configuredBackendUrl = (project.findProperty("ari.backendUrl") as String?)
+            ?.trim()
+            ?.removeSuffix("/")
+            .orEmpty()
+        buildConfigField("String", "ARI_BACKEND_URL", "\"$configuredBackendUrl\"")
     }
 
     buildTypes {
@@ -73,6 +80,8 @@ dependencies {
     implementation(libs.androidx.compose.material3)
 
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.okhttp)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

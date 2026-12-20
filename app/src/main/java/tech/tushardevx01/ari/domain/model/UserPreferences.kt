@@ -17,23 +17,29 @@ enum class AiProviderOption(
     val subtitle: String,
     val isAvailable: Boolean,
 ) {
-    NONE(
-        id = "none",
-        label = "Not Configured",
-        subtitle = "Local interface only — no external requests",
+    AUTO(
+        id = "auto",
+        label = "Auto (Recommended)",
+        subtitle = "Intelligent routing between Gemini and Groq with fallback",
         isAvailable = true,
     ),
-    CLOUD_PLACEHOLDER(
-        id = "cloud_planned",
-        label = "Cloud Provider",
-        subtitle = "Planned for a future phase (bring your own key)",
-        isAvailable = false,
+    GEMINI(
+        id = "gemini",
+        label = "Google Gemini",
+        subtitle = "Fast multimodal reasoning routed via ARI backend",
+        isAvailable = true,
     ),
-    LOCAL_PLACEHOLDER(
-        id = "local_planned",
-        label = "On-Device Runtime",
-        subtitle = "Planned for a future phase (offline inference)",
-        isAvailable = false,
+    GROQ(
+        id = "groq",
+        label = "Groq",
+        subtitle = "Ultra-low-latency inference routed via ARI backend",
+        isAvailable = true,
+    ),
+    NONE(
+        id = "none",
+        label = "Local Only (Offline)",
+        subtitle = "No network requests — messages stay on this device",
+        isAvailable = true,
     ),
 }
 
@@ -47,6 +53,8 @@ data class VoicePreferences(
 data class UserPreferences(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val accentOption: AccentOption = AccentOption.CYAN,
-    val selectedProvider: AiProviderOption = AiProviderOption.NONE,
+    val selectedProvider: AiProviderOption = AiProviderOption.AUTO,
+    val fallbackEnabled: Boolean = true,
+    val backendUrl: String = "",
     val voicePreferences: VoicePreferences = VoicePreferences(),
 )

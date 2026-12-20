@@ -2,13 +2,20 @@ package tech.tushardevx01.ari.core
 
 import android.content.Context
 import tech.tushardevx01.ari.ai.AiEngine
-import tech.tushardevx01.ari.ai.UnconfiguredAiEngine
+import tech.tushardevx01.ari.ai.AiProviderRouter
+import tech.tushardevx01.ari.ai.AriBackendApi
+import tech.tushardevx01.ari.ai.GeminiProvider
+import tech.tushardevx01.ari.ai.GroqProvider
+import tech.tushardevx01.ari.ai.OkHttpAriBackendClient
 import tech.tushardevx01.ari.core.dispatchers.DefaultDispatcherProvider
 import tech.tushardevx01.ari.core.dispatchers.DispatcherProvider
 import tech.tushardevx01.ari.core.time.Clock
 import tech.tushardevx01.ari.core.time.SystemClock
 import tech.tushardevx01.ari.data.local.InMemoryConversationRepository
 import tech.tushardevx01.ari.data.local.SharedPreferencesRepository
+import tech.tushardevx01.ari.data.local.SharedPrefsConversationCache
+import tech.tushardevx01.ari.data.security.KeystoreSessionStore
+import tech.tushardevx01.ari.data.security.SessionStore
 import tech.tushardevx01.ari.device.AndroidDeviceInfoProvider
 import tech.tushardevx01.ari.device.DeviceInfoProvider
 import tech.tushardevx01.ari.domain.repository.ConversationRepository
@@ -17,36 +24,57 @@ import tech.tushardevx01.ari.domain.usecase.ClearConversationUseCase
 import tech.tushardevx01.ari.domain.usecase.ObserveConversationUseCase
 import tech.tushardevx01.ari.domain.usecase.ObservePreferencesUseCase
 import tech.tushardevx01.ari.domain.usecase.SendUserMessageUseCase
+import tech.tushardevx01.ari.domain.usecase.SyncCloudConversationsUseCase
 import tech.tushardevx01.ari.domain.usecase.UpdatePreferencesUseCase
+import tech.tushardevx01.ari.permissions.AriPermissionInspector
 import tech.tushardevx01.ari.permissions.PermissionInspector
-import tech.tushardevx01.ari.permissions.Phase2PermissionInspector
 import tech.tushardevx01.ari.voice.PreviewVoiceController
 import tech.tushardevx01.ari.voice.VoiceController
 
 /**
- * Manual dependency container for Phase 2.
- * Keeps startup instant and avoids reflection or code-generation overhead
- * while preserving clean interfaces ready for future DI migration if needed.
+ * Manual dependency container for Phase 3.
+ * Keeps startup instant and preserves clean interfaces without reflection overhead.
  */
 class AppContainer(context: Context) {
     val dispatchers: DispatcherProvider = DefaultDispatcherProvider()
     val clock: Clock = SystemClock()
 
-    val conversationRepository: ConversationRepository = InMemoryConversationRepository()
+    val conversationCache = SharedPrefsConversationCache(context)
+    val conversationRepository: ConversationRepository =
+        InMemoryConversationRepository(cache = conversationCache)
     val preferencesRepository: PreferencesRepository = SharedPreferencesRepository(context)
+    val sessionStore: SessionStore = KeystoreSessionStore(context)
 
-    val aiEngine: AiEngine = UnconfiguredAiEngine()
+    val backendApi: AriBackendApi = OkHttpAriBackendClient()
+    val geminiProvider = GeminiProvider(backendApi)
+    val groqProvider = GroqProvider(backendApi)
+
+    val aiEngine: AiEngine = AiProviderRouter(
+        backendApi = backendApi,
+        geminiProvider = geminiProvider,
+        groqProvider = groqProvider,
+        preferencesRepository = preferencesRepository,
+        sessionStore = sessionStore,
+    )
+
     val voiceController: VoiceController = PreviewVoiceController()
     val deviceInfoProvider: DeviceInfoProvider = AndroidDeviceInfoProvider()
-    val permissionInspector: PermissionInspector = Phase2PermissionInspector()
+    val permissionInspector: PermissionInspector = AriPermissionInspector()
 
     val observeConversationUseCase = ObserveConversationUseCase(conversationRepository)
     val sendUserMessageUseCase = SendUserMessageUseCase(
         conversationRepository = conversationRepository,
+        preferencesRepository = preferencesRepository,
         aiEngine = aiEngine,
         clock = clock,
     )
     val clearConversationUseCase = ClearConversationUseCase(conversationRepository)
     val observePreferencesUseCase = ObservePreferencesUseCase(preferencesRepository)
     val updatePreferencesUseCase = UpdatePreferencesUseCase(preferencesRepository)
+    val syncCloudConversationsUseCase = SyncCloudConversationsUseCase(
+        backendApi = backendApi,
+        conversationRepository = conversationRepository,
+        preferencesRepository = preferencesRepository,
+        sessionStore = sessionStore,
+    )
 }
