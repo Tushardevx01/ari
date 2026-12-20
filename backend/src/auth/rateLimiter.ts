@@ -22,6 +22,7 @@ export class SlidingWindowRateLimiter {
   check(key: string): RateLimitDecision {
     const current = this.now();
     const cutoff = current - this.windowMs;
+    this.pruneIfNeeded(cutoff);
     const timestamps = (this.buckets.get(key) ?? []).filter((ts) => ts > cutoff);
 
     if (timestamps.length >= this.maxRequests) {
@@ -45,5 +46,17 @@ export class SlidingWindowRateLimiter {
       remaining: Math.max(0, this.maxRequests - timestamps.length),
       retryAfterSeconds: 0,
     };
+  }
+
+  private pruneIfNeeded(cutoff: number): void {
+    if (this.buckets.size < 512) return;
+    for (const [key, timestamps] of this.buckets.entries()) {
+      const active = timestamps.filter((ts) => ts > cutoff);
+      if (active.length === 0) {
+        this.buckets.delete(key);
+      } else {
+        this.buckets.set(key, active);
+      }
+    }
   }
 }

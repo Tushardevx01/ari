@@ -20,6 +20,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import tech.tushardevx01.ari.BuildConfig
 import tech.tushardevx01.ari.core.result.AriResult
 import tech.tushardevx01.ari.data.security.StoredSession
 import tech.tushardevx01.ari.domain.model.ConversationMessage
@@ -295,6 +296,8 @@ class OkHttpAriBackendClient(
         }
     }
 
+    private val uuidRegex = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
     override suspend fun getConversation(
         baseUrl: String,
         token: String,
@@ -303,6 +306,9 @@ class OkHttpAriBackendClient(
         val endpoint = normalizeUrl(baseUrl) ?: return@withContext AriResult.Failure(
             "Backend URL not configured.",
         )
+        if (!uuidRegex.matches(conversationId)) {
+            return@withContext AriResult.Failure("Invalid conversation ID.")
+        }
         val request = Request.Builder()
             .url("$endpoint/api/conversations/$conversationId")
             .header("Authorization", "Bearer $token")
@@ -371,6 +377,9 @@ class OkHttpAriBackendClient(
         val endpoint = normalizeUrl(baseUrl) ?: return@withContext AriResult.Failure(
             "Backend URL not configured.",
         )
+        if (!uuidRegex.matches(conversationId)) {
+            return@withContext AriResult.Failure("Invalid conversation ID.")
+        }
         val request = Request.Builder()
             .url("$endpoint/api/conversations/$conversationId")
             .header("Authorization", "Bearer $token")
@@ -484,13 +493,13 @@ class OkHttpAriBackendClient(
     }
 
     companion object {
-        fun normalizeUrl(raw: String): String? {
+        fun normalizeUrl(raw: String, allowDebugHttp: Boolean = BuildConfig.DEBUG): String? {
             val trimmed = raw.trim().removeSuffix("/")
             if (trimmed.isEmpty()) return null
-            return if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
-                trimmed
-            } else {
-                null
+            return when {
+                trimmed.startsWith("https://") -> trimmed
+                allowDebugHttp && trimmed.startsWith("http://") -> trimmed
+                else -> null
             }
         }
 

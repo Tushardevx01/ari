@@ -145,6 +145,30 @@ class AiProviderRouterTest {
     }
 
     @Test
+    fun rejectsCleartextHttpWhenDebugModeDisabled() {
+        assertEquals(
+            "https://ari.example.com",
+            tech.tushardevx01.ari.ai.OkHttpAriBackendClient.normalizeUrl(
+                "https://ari.example.com/",
+                allowDebugHttp = false,
+            ),
+        )
+        assertNull(
+            tech.tushardevx01.ari.ai.OkHttpAriBackendClient.normalizeUrl(
+                "http://10.0.2.2:3001",
+                allowDebugHttp = false,
+            ),
+        )
+        assertEquals(
+            "http://10.0.2.2:3001",
+            tech.tushardevx01.ari.ai.OkHttpAriBackendClient.normalizeUrl(
+                "http://10.0.2.2:3001/",
+                allowDebugHttp = true,
+            ),
+        )
+    }
+
+    @Test
     fun emitsNetworkFailureIfStreamEndsWithoutTerminalEvent() = runTest {
         val fakeApi = FakeBackendApi(
             streamEvents = flowOf(AiStreamEvent.Delta("partial", "groq", "openai/gpt-oss-120b")),
