@@ -632,5 +632,25 @@ describe("File storage APIs and lifecycle", () => {
       ((await presign503.json()) as { error: { code: string } }).error.code,
       "STORAGE_NOT_CONFIGURED",
     );
+
+    // Client-supplied objectKey overrides are ignored in favor of backend owner UUID keys.
+    const spoofCtx = await startFileTestServer();
+    const spoofToken = spoofCtx.tokenFor("owner-a");
+    const spoofRes = await fetch(`${spoofCtx.baseUrl}/api/files/presign-upload`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${spoofToken}` },
+      body: JSON.stringify({
+        filename: "report.pdf",
+        mimeType: "application/pdf",
+        sizeBytes: 256,
+        objectKey: "../../other-owner/hijack.pdf",
+      }),
+    });
+    assert.equal(spoofRes.status, 201);
+    const spoofBody = (await spoofRes.json()) as { file: { id: string } };
+    const storedRecord = await spoofCtx.fileStore.getFile("owner-a", spoofBody.file.id);
+    assert.ok(storedRecord);
+    assert.match(storedRecord.objectKey, /^owners\/[a-f0-9]{32}\/files\//);
+    assert.equal(storedRecord.objectKey.includes("hijack"), false);
   });
 });

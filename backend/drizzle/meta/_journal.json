@@ -15,6 +15,13 @@
       "when": 1797868987551,
       "tag": "0001_aberrant_caretaker",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797872008333,
+      "tag": "0002_mean_venus",
+      "breakpoints": true
     }
   ]
 }

@@ -27,7 +27,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -42,43 +45,48 @@ import tech.tushardevx01.ari.core.ui.theme.AriTheme
 fun MessageInputBar(
     text: String,
     canSend: Boolean,
+    isListening: Boolean = false,
     onTextChanged: (String) -> Unit,
     onSend: () -> Unit,
     onAttachFiles: () -> Unit,
+    onVoiceTap: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = AriTheme.colors
     var isFocused by remember { mutableStateOf(false) }
 
     val borderColor by animateColorAsState(
-        targetValue = if (isFocused) colors.accentPrimary.copy(alpha = 0.55f) else colors.border,
+        targetValue = if (isFocused) colors.accentPrimary.copy(alpha = 0.65f) else colors.border,
         animationSpec = tween(200),
         label = "inputBorderColor",
     )
-    val sendBgColor by animateColorAsState(
-        targetValue = if (canSend) colors.accentPrimary else colors.surfaceSubtle,
+    val micBgColor by animateColorAsState(
+        targetValue = if (isListening) colors.statusListening.copy(alpha = 0.18f) else colors.cardTintBlue,
         animationSpec = tween(180),
-        label = "sendButtonBg",
+        label = "micButtonBg",
     )
-    val sendTint by animateColorAsState(
-        targetValue = if (canSend) colors.onAccent else colors.textTertiary,
+    val micTint by animateColorAsState(
+        targetValue = if (isListening) colors.statusListening else colors.accentPrimary,
         animationSpec = tween(180),
-        label = "sendButtonTint",
+        label = "micButtonTint",
     )
+
+    val shape = RoundedCornerShape(30.dp)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
+            .shadow(elevation = 6.dp, shape = shape, clip = false)
+            .clip(shape)
             .background(colors.surface)
-            .border(width = 1.dp, color = borderColor, shape = RoundedCornerShape(28.dp))
-            .padding(start = 8.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            .border(width = 1.dp, color = borderColor, shape = shape)
+            .padding(start = 8.dp, end = 7.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(36.dp)
+                .size(38.dp)
                 .clip(CircleShape)
                 .background(colors.surfaceElevated)
                 .clickable(role = Role.Button, onClick = onAttachFiles)
@@ -101,7 +109,7 @@ fun MessageInputBar(
         ) {
             if (text.isEmpty()) {
                 Text(
-                    text = "Message ARI…",
+                    text = "Ask anything…",
                     style = MaterialTheme.typography.bodyLarge,
                     color = colors.textTertiary,
                 )
@@ -127,9 +135,35 @@ fun MessageInputBar(
 
         Box(
             modifier = Modifier
-                .size(40.dp)
+                .size(38.dp)
                 .clip(CircleShape)
-                .background(sendBgColor)
+                .background(micBgColor)
+                .clickable(role = Role.Button, onClick = onVoiceTap)
+                .semantics {
+                    contentDescription = if (isListening) "Stop voice input" else "Voice input"
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (isListening) AriIcons.Stop else AriIcons.Microphone,
+                contentDescription = null,
+                tint = micTint,
+                modifier = Modifier.size(17.dp),
+            )
+        }
+
+        val sendBrush = if (canSend) {
+            Brush.linearGradient(colors = listOf(colors.gradientStart, colors.gradientEnd))
+        } else {
+            Brush.linearGradient(colors = listOf(colors.surfaceSubtle, colors.surfaceSubtle))
+        }
+
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .shadow(elevation = if (canSend) 4.dp else 0.dp, shape = CircleShape, clip = false)
+                .clip(CircleShape)
+                .background(sendBrush)
                 .clickable(
                     enabled = canSend,
                     role = Role.Button,
@@ -141,7 +175,7 @@ fun MessageInputBar(
             Icon(
                 imageVector = AriIcons.Send,
                 contentDescription = null,
-                tint = sendTint,
+                tint = if (canSend) Color.White else colors.textTertiary,
                 modifier = Modifier.size(18.dp),
             )
         }

@@ -12,6 +12,10 @@ const server = createServer(async (req, res) => {
   try {
     if (path === "/api/health") {
       await handlers.handleHealth(req, res);
+    } else if (path === "/api/ready") {
+      await handlers.handleReady(req, res);
+    } else if (path === "/api/cron/cleanup-pending") {
+      await handlers.handleCleanupPendingUploads(req, res);
     } else if (path === "/api/auth/session") {
       await handlers.handleCreateSession(req, res);
     } else if (path === "/api/auth/logout") {

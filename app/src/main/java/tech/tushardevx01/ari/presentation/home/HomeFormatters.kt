@@ -38,14 +38,19 @@ object AriFeatureCatalog {
             description = "Access-code sign-in backed by Android Keystore AES-256-GCM storage.",
             isAvailable = true,
         ),
+        AriCapabilityItem(
+            title = "Local Offline Commands",
+            description = "Deterministic on-device commands (/help, /time, /date, /status, /device, /clear) without internet.",
+            isAvailable = true,
+        ),
+        AriCapabilityItem(
+            title = "Explicit Voice Input & Speech",
+            description = "Tap-to-speak Speech-to-Text with optional Text-to-Speech replies. No background capture.",
+            isAvailable = true,
+        ),
     )
 
     val plannedFeatures: List<AriCapabilityItem> = listOf(
-        AriCapabilityItem(
-            title = "Live Voice Recognition",
-            description = "On-device microphone capture and spoken assistant replies (currently preview only).",
-            isAvailable = false,
-        ),
         AriCapabilityItem(
             title = "AI Document Understanding",
             description = "Analyze uploaded documents and images inside AI conversations.",
@@ -53,7 +58,7 @@ object AriFeatureCatalog {
         ),
         AriCapabilityItem(
             title = "Wake-Word & Memory",
-            description = "Hands-free activation and long-term cross-session memory.",
+            description = "Hands-free activation (intentionally disabled) and long-term cross-session memory.",
             isAvailable = false,
         ),
     )

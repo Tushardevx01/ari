@@ -1,8 +1,17 @@
+import { sql } from "drizzle-orm";
 import { GeminiProvider } from "../ai/geminiProvider.js";
 import { GroqProvider } from "../ai/groqProvider.js";
 import { AiProviderRouter } from "../ai/providerRouter.js";
-import { SlidingWindowRateLimiter } from "../auth/rateLimiter.js";
-import { SessionRevocationStore } from "../auth/sessionRevocation.js";
+import {
+  DrizzleRateLimiter,
+  SlidingWindowRateLimiter,
+  type RateLimiter,
+} from "../auth/rateLimiter.js";
+import {
+  DrizzleSessionRevocationStore,
+  SessionRevocationStore,
+  type SessionRevocationTracker,
+} from "../auth/sessionRevocation.js";
 import { loadConfig } from "../config/env.js";
 import { getDb } from "../db/client.js";
 import {
@@ -10,6 +19,8 @@ import {
   InMemoryConversationStore,
   type ConversationStore,
 } from "../db/repository.js";
+import { defaultLogger } from "../lib/logger.js";
+import { BackendMetricsTracker } from "../lib/metrics.js";
 import {
   DrizzleFileMetadataStore,
   InMemoryFileMetadataStore,
@@ -31,6 +42,11 @@ export function getAriHandlers(
   if (!allowFallback && cachedProdHandlers) return cachedProdHandlers;
 
   const config = loadConfig(process.env);
+  // Only devServer may opt into in-memory stores via ARI_LOCAL_IN_MEMORY=true; production Vercel
+  // functions pass allowFallback=false and never substitute an in-memory store.
+  const forceLocalInMemory = allowFallback && process.env.ARI_LOCAL_IN_MEMORY === "true";
+  const useDatabase = config.databaseUrl.length > 0 && !forceLocalInMemory;
+
   const gemini = new GeminiProvider({
     apiKey: config.geminiApiKey,
     model: config.geminiModel,
@@ -46,23 +62,45 @@ export function getAriHandlers(
 
   const router = new AiProviderRouter([gemini, groq], config.defaultProviderOrder);
   const storage = createR2ClientFromConfig(config);
-  const revocations = new SessionRevocationStore();
-  const rateLimiter = new SlidingWindowRateLimiter(
-    config.rateLimitWindowMs,
-    config.rateLimitMaxRequests,
-  );
-  const authRateLimiter = new SlidingWindowRateLimiter(
-    config.rateLimitWindowMs,
-    config.authRateLimitMaxRequests,
-  );
-  const storageRateLimiter = new SlidingWindowRateLimiter(
-    config.rateLimitWindowMs,
-    config.storageRateLimitMaxRequests,
-  );
+  const metrics = new BackendMetricsTracker();
+
+  const revocations: SessionRevocationTracker = useDatabase
+    ? new DrizzleSessionRevocationStore(getDb(config.databaseUrl), defaultLogger)
+    : new SessionRevocationStore();
+
+  const rateLimiter: RateLimiter = useDatabase
+    ? new DrizzleRateLimiter(
+        getDb(config.databaseUrl),
+        config.rateLimitWindowMs,
+        config.rateLimitMaxRequests,
+        Date.now,
+        defaultLogger,
+      )
+    : new SlidingWindowRateLimiter(config.rateLimitWindowMs, config.rateLimitMaxRequests);
+
+  const authRateLimiter: RateLimiter = useDatabase
+    ? new DrizzleRateLimiter(
+        getDb(config.databaseUrl),
+        config.rateLimitWindowMs,
+        config.authRateLimitMaxRequests,
+        Date.now,
+        defaultLogger,
+      )
+    : new SlidingWindowRateLimiter(config.rateLimitWindowMs, config.authRateLimitMaxRequests);
+
+  const storageRateLimiter: RateLimiter = useDatabase
+    ? new DrizzleRateLimiter(
+        getDb(config.databaseUrl),
+        config.rateLimitWindowMs,
+        config.storageRateLimitMaxRequests,
+        Date.now,
+        defaultLogger,
+      )
+    : new SlidingWindowRateLimiter(config.rateLimitWindowMs, config.storageRateLimitMaxRequests);
 
   let fallbackStore: InMemoryConversationStore | null = null;
   const getStore = (): ConversationStore => {
-    if (config.databaseUrl.length > 0) {
+    if (useDatabase) {
       return new DrizzleConversationStore(getDb(config.databaseUrl));
     }
     if (allowFallback) {
@@ -74,7 +112,7 @@ export function getAriHandlers(
 
   let fallbackFileStore: InMemoryFileMetadataStore | null = null;
   const getFileStore = (): FileMetadataStore => {
-    if (config.databaseUrl.length > 0) {
+    if (useDatabase) {
       return new DrizzleFileMetadataStore(getDb(config.databaseUrl));
     }
     if (allowFallback) {
@@ -84,16 +122,27 @@ export function getAriHandlers(
     return new DrizzleFileMetadataStore(getDb(config.databaseUrl));
   };
 
+  const checkDatabaseReady = async (): Promise<boolean> => {
+    if (!useDatabase) {
+      return allowFallback;
+    }
+    const db = getDb(config.databaseUrl);
+    await db.execute(sql`SELECT 1`);
+    return true;
+  };
+
   const handlers = createAriHandlers({
     config,
     router,
     getStore,
     getFileStore,
+    checkDatabaseReady,
     storage,
     rateLimiter,
     authRateLimiter,
     storageRateLimiter,
     revocations,
+    metrics,
   });
 
   if (!allowFallback) {

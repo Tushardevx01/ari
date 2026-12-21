@@ -1,11 +1,12 @@
+import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { formatSseEvent } from "../ai/sse.js";
 import { AiProviderRouter } from "../ai/providerRouter.js";
 import { AiProviderError, type ChatMessage } from "../ai/types.js";
 import { verifyAccessCode } from "../auth/accessCode.js";
-import { SlidingWindowRateLimiter } from "../auth/rateLimiter.js";
-import { SessionRevocationStore } from "../auth/sessionRevocation.js";
+import { SlidingWindowRateLimiter, type RateLimiter } from "../auth/rateLimiter.js";
+import type { SessionRevocationTracker } from "../auth/sessionRevocation.js";
 import {
   extractBearerToken,
   issueSessionToken,
@@ -15,11 +16,16 @@ import {
 import { getPublicCapabilities, type BackendConfig } from "../config/env.js";
 import type { ConversationStore, StoredAttemptOutcome } from "../db/repository.js";
 import { defaultLogger, type Logger } from "../lib/logger.js";
+import { BackendMetricsTracker } from "../lib/metrics.js";
 import {
   InMemoryFileMetadataStore,
   type FileMetadataStore,
 } from "../storage/fileRepository.js";
-import { FileServiceError, FileStorageService } from "../storage/fileService.js";
+import {
+  cleanupExpiredPendingUploads,
+  FileServiceError,
+  FileStorageService,
+} from "../storage/fileService.js";
 import { createR2ClientFromConfig } from "../storage/r2Client.js";
 import { StorageError, type ObjectStorageClient } from "../storage/types.js";
 
@@ -28,11 +34,13 @@ export interface AriHttpDependencies {
   router: AiProviderRouter;
   getStore: () => ConversationStore;
   getFileStore?: () => FileMetadataStore;
+  checkDatabaseReady?: () => Promise<boolean>;
   storage?: ObjectStorageClient;
-  rateLimiter: SlidingWindowRateLimiter;
-  authRateLimiter: SlidingWindowRateLimiter;
-  storageRateLimiter?: SlidingWindowRateLimiter;
-  revocations: SessionRevocationStore;
+  rateLimiter: RateLimiter;
+  authRateLimiter: RateLimiter;
+  storageRateLimiter?: RateLimiter;
+  revocations: SessionRevocationTracker;
+  metrics?: BackendMetricsTracker;
   logger?: Logger;
   now?: () => number;
 }
@@ -131,13 +139,54 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   return JSON.parse(raw);
 }
 
-function authenticateRequest(
+function normalizeRequestId(req: IncomingMessage): string {
+  const raw = req.headers["x-request-id"];
+  const candidate = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof candidate === "string" && /^[A-Za-z0-9._-]{1,64}$/.test(candidate.trim())) {
+    return candidate.trim();
+  }
+  return randomUUID();
+}
+
+function beginRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  metrics: BackendMetricsTracker,
+): string {
+  const requestId = normalizeRequestId(req);
+  res.setHeader("X-Request-Id", requestId);
+  metrics.recordRequest();
+  return requestId;
+}
+
+function isDatabaseError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  if (err instanceof StorageError || err instanceof FileServiceError || err instanceof AiProviderError) {
+    return false;
+  }
+  const candidate = err as { name?: string; code?: string; message?: string };
+  const name = candidate.name ?? "";
+  const message = candidate.message ?? "";
+  return (
+    name.includes("Neon") ||
+    name.includes("Drizzle") ||
+    typeof candidate.code === "string" && /^[0-9A-Z]{5}$/.test(candidate.code) ||
+    message.includes("DATABASE_URL") ||
+    message.includes("connection") ||
+    message.includes("ECONNREFUSED")
+  );
+}
+
+async function authenticateRequest(
   req: IncomingMessage,
   res: ServerResponse,
   deps: AriHttpDependencies,
-): SessionClaims | null {
+  metrics: BackendMetricsTracker,
+  requestId: string,
+): Promise<SessionClaims | null> {
   const token = extractBearerToken(req.headers.authorization);
   if (!token) {
+    metrics.recordAuthRejected();
     sendJson(res, 401, {
       error: { code: "UNAUTHORIZED", message: "Missing bearer session token." },
     });
@@ -147,10 +196,12 @@ function authenticateRequest(
   const nowSeconds = Math.floor((deps.now ?? Date.now)() / 1_000);
   const result = verifySessionToken(token, deps.config.sessionSecret, nowSeconds);
   if (!result.ok) {
+    metrics.recordAuthRejected();
     const message =
       result.reason === "EXPIRED"
         ? "Session token expired. Please sign in again."
         : "Invalid session token.";
+    deps.logger?.warn("auth.token.rejected", { requestId, reason: result.reason });
     sendJson(res, 401, {
       error: {
         code: result.reason === "EXPIRED" ? "TOKEN_EXPIRED" : "UNAUTHORIZED",
@@ -160,7 +211,8 @@ function authenticateRequest(
     return null;
   }
 
-  if (deps.revocations.isRevoked(result.claims.sid, nowSeconds)) {
+  if (await deps.revocations.isRevoked(result.claims.sid, nowSeconds)) {
+    metrics.recordAuthRejected();
     sendJson(res, 401, {
       error: { code: "TOKEN_REVOKED", message: "Session has been signed out." },
     });
@@ -170,14 +222,23 @@ function authenticateRequest(
   return result.claims;
 }
 
-function enforceRateLimit(
+async function enforceRateLimit(
   res: ServerResponse,
-  limiter: SlidingWindowRateLimiter,
+  limiter: RateLimiter,
   key: string,
-): boolean {
-  const decision = limiter.check(key);
+  metrics: BackendMetricsTracker,
+  logger: Logger,
+  requestId: string,
+): Promise<boolean> {
+  const decision = await limiter.check(key);
   applyRateLimitHeaders(res, decision.limit, decision.remaining, decision.retryAfterSeconds);
   if (!decision.allowed) {
+    metrics.recordRateLimitHit();
+    logger.warn("http.rate_limit_exceeded", {
+      requestId,
+      scope: key.split(":")[0] ?? "unknown",
+      retryAfterSeconds: decision.retryAfterSeconds,
+    });
     sendJson(res, 429, {
       error: {
         code: "RATE_LIMITED",
@@ -193,6 +254,7 @@ function enforceRateLimit(
 export function createAriHandlers(deps: AriHttpDependencies) {
   const logger = deps.logger ?? defaultLogger;
   const now = deps.now ?? Date.now;
+  const metrics = deps.metrics ?? new BackendMetricsTracker(now);
   const storage = deps.storage ?? createR2ClientFromConfig(deps.config);
   let fallbackFileStore: InMemoryFileMetadataStore | null = null;
   const resolveFileStore = (): FileMetadataStore => {
@@ -238,12 +300,19 @@ export function createAriHandlers(deps: AriHttpDependencies) {
       });
       return;
     }
+    if (isDatabaseError(err)) {
+      sendJson(res, 503, {
+        error: { code: "DATABASE_UNAVAILABLE", message: "Database temporarily unavailable." },
+      });
+      return;
+    }
     sendJson(res, 500, {
       error: { code: "INTERNAL_ERROR", message: "File storage operation failed." },
     });
   }
 
   async function handleHealth(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    beginRequest(req, res, metrics);
     if (req.method !== "GET") {
       sendJson(res, 405, { error: { code: "METHOD_NOT_ALLOWED", message: "Use GET." } });
       return;
@@ -251,14 +320,61 @@ export function createAriHandlers(deps: AriHttpDependencies) {
     sendJson(res, 200, getPublicCapabilities(deps.config));
   }
 
+  async function handleReady(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const requestId = beginRequest(req, res, metrics);
+    if (req.method !== "GET") {
+      sendJson(res, 405, { error: { code: "METHOD_NOT_ALLOWED", message: "Use GET." } });
+      return;
+    }
+
+    const capabilities = getPublicCapabilities(deps.config);
+    let databaseReady = false;
+    let databaseStatus: "ok" | "unconfigured" | "error" = "error";
+
+    try {
+      if (deps.checkDatabaseReady) {
+        databaseReady = await deps.checkDatabaseReady();
+        databaseStatus = databaseReady ? "ok" : "error";
+      } else {
+        deps.getStore();
+        databaseReady = true;
+        databaseStatus = "ok";
+      }
+    } catch (err) {
+      databaseReady = false;
+      databaseStatus =
+        err instanceof Error && err.message.includes("DATABASE_URL") ? "unconfigured" : "error";
+      logger.warn("readiness.database_check_failed", {
+        requestId,
+        databaseStatus,
+      });
+    }
+
+    const ready = databaseReady && capabilities.authConfigured;
+    sendJson(res, ready ? 200 : 503, {
+      status: ready ? "ready" : "degraded",
+      ready,
+      requestId,
+      timestamp: new Date(now()).toISOString(),
+      checks: {
+        database: databaseStatus,
+        auth: capabilities.authConfigured ? "ok" : "unconfigured",
+        storage: capabilities.storage.r2 ? "ok" : "unconfigured",
+        providers: capabilities.providers,
+      },
+      metrics: metrics.snapshot(),
+    });
+  }
+
   async function handleCreateSession(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const requestId = beginRequest(req, res, metrics);
     if (req.method !== "POST") {
       sendJson(res, 405, { error: { code: "METHOD_NOT_ALLOWED", message: "Use POST." } });
       return;
     }
 
     const ip = getClientIp(req);
-    if (!enforceRateLimit(res, deps.authRateLimiter, `auth:${ip}`)) {
+    if (!(await enforceRateLimit(res, deps.authRateLimiter, `auth:${ip}`, metrics, logger, requestId))) {
       return;
     }
 
@@ -292,7 +408,8 @@ export function createAriHandlers(deps: AriHttpDependencies) {
 
     const valid = verifyAccessCode(parsed.data.accessCode, deps.config.accessCode);
     if (!valid) {
-      logger.warn("auth.session.rejected", { ip });
+      metrics.recordAuthRejected();
+      logger.warn("auth.session.rejected", { requestId, ip });
       sendJson(res, 401, {
         error: { code: "INVALID_ACCESS_CODE", message: "Invalid access code." },
       });
@@ -306,7 +423,9 @@ export function createAriHandlers(deps: AriHttpDependencies) {
       nowEpochSeconds: Math.floor(now() / 1_000),
     });
 
+    metrics.recordAuthIssued();
     logger.info("auth.session.issued", {
+      requestId,
       sessionId: issued.sessionId,
       expiresAt: issued.expiresAtIso,
     });
@@ -320,29 +439,40 @@ export function createAriHandlers(deps: AriHttpDependencies) {
   }
 
   async function handleLogout(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const requestId = beginRequest(req, res, metrics);
     if (req.method !== "POST") {
       sendJson(res, 405, { error: { code: "METHOD_NOT_ALLOWED", message: "Use POST." } });
       return;
     }
 
-    const claims = authenticateRequest(req, res, deps);
+    const claims = await authenticateRequest(req, res, deps, metrics, requestId);
     if (!claims) return;
 
-    deps.revocations.revoke(claims.sid, claims.exp);
-    logger.info("auth.session.revoked", { sessionId: claims.sid });
+    await deps.revocations.revoke(claims.sid, claims.exp);
+    logger.info("auth.session.revoked", { requestId, sessionId: claims.sid });
     sendJson(res, 200, { status: "signed_out" });
   }
 
   async function handleChat(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const requestId = beginRequest(req, res, metrics);
     if (req.method !== "POST") {
       sendJson(res, 405, { error: { code: "METHOD_NOT_ALLOWED", message: "Use POST." } });
       return;
     }
 
-    const claims = authenticateRequest(req, res, deps);
+    const claims = await authenticateRequest(req, res, deps, metrics, requestId);
     if (!claims) return;
 
-    if (!enforceRateLimit(res, deps.rateLimiter, `chat:${claims.sub}:${claims.sid}`)) {
+    if (
+      !(await enforceRateLimit(
+        res,
+        deps.rateLimiter,
+        `chat:${claims.sub}:${claims.sid}`,
+        metrics,
+        logger,
+        requestId,
+      ))
+    ) {
       return;
     }
 
@@ -386,48 +516,60 @@ export function createAriHandlers(deps: AriHttpDependencies) {
 
     const input = parsed.data;
     let conversationId = input.conversationId ?? null;
-    if (conversationId) {
-      const existing = await store.getConversation(claims.sub, conversationId);
-      if (!existing) {
-        sendJson(res, 404, {
-          error: { code: "CONVERSATION_NOT_FOUND", message: "Conversation not found." },
+    let contextMessages: ChatMessage[];
+    let userMessageId: string;
+    try {
+      if (conversationId) {
+        const existing = await store.getConversation(claims.sub, conversationId);
+        if (!existing) {
+          sendJson(res, 404, {
+            error: { code: "CONVERSATION_NOT_FOUND", message: "Conversation not found." },
+          });
+          return;
+        }
+      } else {
+        const created = await store.createConversation(claims.sub, input.message);
+        conversationId = created.id;
+      }
+
+      // Load prior context before appending the new prompt to prevent duplication.
+      const prior = await store.getRecentContextMessages(
+        claims.sub,
+        conversationId,
+        Math.max(0, deps.config.maxContextMessages - 1),
+      );
+
+      const lastPrior = prior[prior.length - 1];
+      const shouldAppendUserMessage = !(
+        input.retry &&
+        lastPrior &&
+        lastPrior.role === "user" &&
+        lastPrior.content === input.message
+      );
+
+      const userMessage = shouldAppendUserMessage
+        ? await store.appendMessage(claims.sub, {
+            conversationId,
+            role: "user",
+            content: input.message,
+            status: "completed",
+          })
+        : lastPrior;
+
+      userMessageId = userMessage.id;
+      contextMessages = (shouldAppendUserMessage ? [...prior, userMessage] : prior)
+        .filter((m) => m.role === "user" || m.role === "assistant")
+        .map((m) => ({ role: m.role, content: m.content }));
+    } catch (err) {
+      if (isDatabaseError(err)) {
+        logger.error("ai.chat.db_unavailable", { requestId });
+        sendJson(res, 503, {
+          error: { code: "DATABASE_UNAVAILABLE", message: "Database temporarily unavailable." },
         });
         return;
       }
-    } else {
-      const created = await store.createConversation(claims.sub, input.message);
-      conversationId = created.id;
+      throw err;
     }
-
-    // Load prior context before appending the new prompt to prevent duplication.
-    const prior = await store.getRecentContextMessages(
-      claims.sub,
-      conversationId,
-      Math.max(0, deps.config.maxContextMessages - 1),
-    );
-
-    const lastPrior = prior[prior.length - 1];
-    const shouldAppendUserMessage = !(
-      input.retry &&
-      lastPrior &&
-      lastPrior.role === "user" &&
-      lastPrior.content === input.message
-    );
-
-    const userMessage = shouldAppendUserMessage
-      ? await store.appendMessage(claims.sub, {
-          conversationId,
-          role: "user",
-          content: input.message,
-          status: "completed",
-        })
-      : lastPrior;
-
-    const contextMessages: ChatMessage[] = (
-      shouldAppendUserMessage ? [...prior, userMessage] : prior
-    )
-      .filter((m) => m.role === "user" || m.role === "assistant")
-      .map((m) => ({ role: m.role, content: m.content }));
 
     // Open SSE stream
     setSecurityHeaders(res);
@@ -455,11 +597,12 @@ export function createAriHandlers(deps: AriHttpDependencies) {
 
     writeEvent("meta", {
       conversationId,
-      userMessageId: userMessage.id,
+      userMessageId,
       requestedProvider: input.provider,
       fallbackEnabled: input.fallbackEnabled,
     });
 
+    metrics.recordAiStart();
     let accumulatedText = "";
     let activeProvider: "gemini" | "groq" | null = null;
     let activeModel: string | null = null;
@@ -497,7 +640,9 @@ export function createAriHandlers(deps: AriHttpDependencies) {
             latencyMs: event.latencyMs,
           });
         } else if (event.type === "fallback") {
+          metrics.recordAiFallback();
           logger.warn("ai.router.fallback", {
+            requestId,
             conversationId,
             fromProvider: event.fromProvider,
             toProvider: event.toProvider,
@@ -535,7 +680,9 @@ export function createAriHandlers(deps: AriHttpDependencies) {
             });
           }
 
+          metrics.recordAiSuccess(event.latencyMs);
           logger.info("ai.chat.completed", {
+            requestId,
             conversationId,
             messageId: assistantMessage.id,
             provider: event.provider,
@@ -555,37 +702,48 @@ export function createAriHandlers(deps: AriHttpDependencies) {
         }
       }
     } catch (err) {
+      metrics.recordAiFailure();
       const providerError =
         err instanceof AiProviderError
           ? err
           : new AiProviderError({
               code: "UNKNOWN",
               retryable: false,
-              message: "An unexpected error occurred while generating a response.",
+              message: isDatabaseError(err)
+                ? "Conversation persistence failed while saving response."
+                : "An unexpected error occurred while generating a response.",
             });
 
-      const failedMessage =
-        providerError.code !== "CANCELLED"
-          ? await store.appendMessage(claims.sub, {
-              conversationId,
-              role: "assistant",
-              content: accumulatedText || providerError.message,
-              provider: providerError.provider ?? activeProvider,
-              model: activeModel,
-              status: "failed",
-              errorCode: providerError.code,
-            })
-          : null;
+      let failedMessageId: string | null = null;
+      if (providerError.code !== "CANCELLED") {
+        try {
+          const failedMessage = await store.appendMessage(claims.sub, {
+            conversationId,
+            role: "assistant",
+            content: accumulatedText || providerError.message,
+            provider: providerError.provider ?? activeProvider,
+            model: activeModel,
+            status: "failed",
+            errorCode: providerError.code,
+          });
+          failedMessageId = failedMessage.id;
+        } catch {
+          logger.warn("ai.chat.failed_message_persist_error", { requestId, conversationId });
+        }
+      }
 
       for (const attempt of pendingAttempts) {
-        await store.recordAttempt({
-          conversationId,
-          messageId: failedMessage?.id ?? null,
-          ...attempt,
-        });
+        await store
+          .recordAttempt({
+            conversationId,
+            messageId: failedMessageId,
+            ...attempt,
+          })
+          .catch(() => {});
       }
 
       logger.error("ai.chat.failed", {
+        requestId,
         conversationId,
         code: providerError.code,
         provider: providerError.provider ?? activeProvider,
@@ -596,7 +754,7 @@ export function createAriHandlers(deps: AriHttpDependencies) {
       if (!res.writableEnded) {
         writeEvent("error", {
           conversationId,
-          messageId: failedMessage?.id ?? null,
+          messageId: failedMessageId,
           code: providerError.code,
           provider: providerError.provider ?? activeProvider,
           retryable: providerError.retryable,
@@ -617,10 +775,20 @@ export function createAriHandlers(deps: AriHttpDependencies) {
     req: IncomingMessage,
     res: ServerResponse,
   ): Promise<void> {
-    const claims = authenticateRequest(req, res, deps);
+    const requestId = beginRequest(req, res, metrics);
+    const claims = await authenticateRequest(req, res, deps, metrics, requestId);
     if (!claims) return;
 
-    if (!enforceRateLimit(res, deps.rateLimiter, `conv:${claims.sub}:${claims.sid}`)) {
+    if (
+      !(await enforceRateLimit(
+        res,
+        deps.rateLimiter,
+        `conv:${claims.sub}:${claims.sid}`,
+        metrics,
+        logger,
+        requestId,
+      ))
+    ) {
       return;
     }
 
@@ -637,25 +805,30 @@ export function createAriHandlers(deps: AriHttpDependencies) {
       return;
     }
 
-    if (req.method === "GET") {
-      const conversations = await store.listConversations(claims.sub);
-      sendJson(res, 200, { conversations });
-      return;
-    }
+    try {
+      if (req.method === "GET") {
+        const conversations = await store.listConversations(claims.sub);
+        sendJson(res, 200, { conversations });
+        return;
+      }
 
-    if (req.method === "DELETE") {
-      const dbs = resolveDatabases(res);
-      if (!dbs) return;
-      const attachedFiles = await dbs.fileStore.listAttachedFiles(claims.sub);
-      await fileService.cleanupConversationFiles({
-        ownerId: claims.sub,
-        files: attachedFiles,
-        fileStore: dbs.fileStore,
-        logger,
-      });
-      const deletedCount = await dbs.store.deleteAllConversations(claims.sub);
-      logger.info("conversations.deleted_all", { deletedCount });
-      sendJson(res, 200, { deletedCount });
+      if (req.method === "DELETE") {
+        const dbs = resolveDatabases(res);
+        if (!dbs) return;
+        const attachedFiles = await dbs.fileStore.listAttachedFiles(claims.sub);
+        await fileService.cleanupConversationFiles({
+          ownerId: claims.sub,
+          files: attachedFiles,
+          fileStore: dbs.fileStore,
+          logger,
+        });
+        const deletedCount = await dbs.store.deleteAllConversations(claims.sub);
+        logger.info("conversations.deleted_all", { requestId, deletedCount });
+        sendJson(res, 200, { deletedCount });
+        return;
+      }
+    } catch (err) {
+      handleFileError(res, err);
       return;
     }
 
@@ -667,10 +840,20 @@ export function createAriHandlers(deps: AriHttpDependencies) {
     res: ServerResponse,
     conversationId: string,
   ): Promise<void> {
-    const claims = authenticateRequest(req, res, deps);
+    const requestId = beginRequest(req, res, metrics);
+    const claims = await authenticateRequest(req, res, deps, metrics, requestId);
     if (!claims) return;
 
-    if (!enforceRateLimit(res, deps.rateLimiter, `conv:${claims.sub}:${claims.sid}`)) {
+    if (
+      !(await enforceRateLimit(
+        res,
+        deps.rateLimiter,
+        `conv:${claims.sub}:${claims.sid}`,
+        metrics,
+        logger,
+        requestId,
+      ))
+    ) {
       return;
     }
 
@@ -695,45 +878,50 @@ export function createAriHandlers(deps: AriHttpDependencies) {
       return;
     }
 
-    if (req.method === "GET") {
-      const conversation = await store.getConversation(claims.sub, parsedId.data);
-      if (!conversation) {
-        sendJson(res, 404, {
-          error: { code: "CONVERSATION_NOT_FOUND", message: "Conversation not found." },
-        });
+    try {
+      if (req.method === "GET") {
+        const conversation = await store.getConversation(claims.sub, parsedId.data);
+        if (!conversation) {
+          sendJson(res, 404, {
+            error: { code: "CONVERSATION_NOT_FOUND", message: "Conversation not found." },
+          });
+          return;
+        }
+        const messages = await store.getMessages(claims.sub, parsedId.data);
+        sendJson(res, 200, { conversation, messages });
         return;
       }
-      const messages = await store.getMessages(claims.sub, parsedId.data);
-      sendJson(res, 200, { conversation, messages });
-      return;
-    }
 
-    if (req.method === "DELETE") {
-      const dbs = resolveDatabases(res);
-      if (!dbs) return;
-      const existing = await dbs.store.getConversation(claims.sub, parsedId.data);
-      if (!existing) {
-        sendJson(res, 404, {
-          error: { code: "CONVERSATION_NOT_FOUND", message: "Conversation not found." },
+      if (req.method === "DELETE") {
+        const dbs = resolveDatabases(res);
+        if (!dbs) return;
+        const existing = await dbs.store.getConversation(claims.sub, parsedId.data);
+        if (!existing) {
+          sendJson(res, 404, {
+            error: { code: "CONVERSATION_NOT_FOUND", message: "Conversation not found." },
+          });
+          return;
+        }
+        const attachedFiles = await dbs.fileStore.listConversationFiles(claims.sub, parsedId.data);
+        await fileService.cleanupConversationFiles({
+          ownerId: claims.sub,
+          files: attachedFiles,
+          fileStore: dbs.fileStore,
+          logger,
         });
+        const deleted = await dbs.store.deleteConversation(claims.sub, parsedId.data);
+        if (!deleted) {
+          sendJson(res, 404, {
+            error: { code: "CONVERSATION_NOT_FOUND", message: "Conversation not found." },
+          });
+          return;
+        }
+        logger.info("conversation.deleted", { requestId, conversationId: parsedId.data });
+        sendJson(res, 200, { deleted: true, id: parsedId.data });
         return;
       }
-      const attachedFiles = await dbs.fileStore.listConversationFiles(claims.sub, parsedId.data);
-      await fileService.cleanupConversationFiles({
-        ownerId: claims.sub,
-        files: attachedFiles,
-        fileStore: dbs.fileStore,
-        logger,
-      });
-      const deleted = await dbs.store.deleteConversation(claims.sub, parsedId.data);
-      if (!deleted) {
-        sendJson(res, 404, {
-          error: { code: "CONVERSATION_NOT_FOUND", message: "Conversation not found." },
-        });
-        return;
-      }
-      logger.info("conversation.deleted", { conversationId: parsedId.data });
-      sendJson(res, 200, { deleted: true, id: parsedId.data });
+    } catch (err) {
+      handleFileError(res, err);
       return;
     }
 
@@ -741,15 +929,25 @@ export function createAriHandlers(deps: AriHttpDependencies) {
   }
 
   async function handlePresignUpload(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const requestId = beginRequest(req, res, metrics);
     if (req.method !== "POST") {
       sendJson(res, 405, { error: { code: "METHOD_NOT_ALLOWED", message: "Use POST." } });
       return;
     }
 
-    const claims = authenticateRequest(req, res, deps);
+    const claims = await authenticateRequest(req, res, deps, metrics, requestId);
     if (!claims) return;
 
-    if (!enforceRateLimit(res, storageRateLimiter, `storage:${claims.sub}:${claims.sid}`)) {
+    if (
+      !(await enforceRateLimit(
+        res,
+        storageRateLimiter,
+        `storage:${claims.sub}:${claims.sid}`,
+        metrics,
+        logger,
+        requestId,
+      ))
+    ) {
       return;
     }
 
@@ -789,7 +987,9 @@ export function createAriHandlers(deps: AriHttpDependencies) {
         fileStore: dbs.fileStore,
         conversationStore: dbs.store,
       });
+      metrics.recordStoragePresign();
       logger.info("storage.upload.presigned", {
+        requestId,
         fileId: result.file.id,
         mimeType: result.file.mimeType,
         sizeBytes: result.file.sizeBytes,
@@ -797,6 +997,7 @@ export function createAriHandlers(deps: AriHttpDependencies) {
       sendJson(res, 201, result);
     } catch (err) {
       logger.warn("storage.upload.presign_failed", {
+        requestId,
         code: err instanceof StorageError || err instanceof FileServiceError ? err.code : "INTERNAL_ERROR",
       });
       handleFileError(res, err);
@@ -808,15 +1009,25 @@ export function createAriHandlers(deps: AriHttpDependencies) {
     res: ServerResponse,
     fileId: string,
   ): Promise<void> {
+    const requestId = beginRequest(req, res, metrics);
     if (req.method !== "POST") {
       sendJson(res, 405, { error: { code: "METHOD_NOT_ALLOWED", message: "Use POST." } });
       return;
     }
 
-    const claims = authenticateRequest(req, res, deps);
+    const claims = await authenticateRequest(req, res, deps, metrics, requestId);
     if (!claims) return;
 
-    if (!enforceRateLimit(res, storageRateLimiter, `storage:${claims.sub}:${claims.sid}`)) {
+    if (
+      !(await enforceRateLimit(
+        res,
+        storageRateLimiter,
+        `storage:${claims.sub}:${claims.sid}`,
+        metrics,
+        logger,
+        requestId,
+      ))
+    ) {
       return;
     }
 
@@ -837,14 +1048,18 @@ export function createAriHandlers(deps: AriHttpDependencies) {
         fileId: parsedId.data,
         fileStore: dbs.fileStore,
       });
+      metrics.recordStorageCompleteSuccess();
       logger.info("storage.upload.completed", {
+        requestId,
         fileId: file.id,
         mimeType: file.mimeType,
         sizeBytes: file.sizeBytes,
       });
       sendJson(res, 200, { file });
     } catch (err) {
+      metrics.recordStorageCompleteFailed();
       logger.warn("storage.upload.complete_failed", {
+        requestId,
         fileId: parsedId.data,
         code: err instanceof StorageError || err instanceof FileServiceError ? err.code : "INTERNAL_ERROR",
       });
@@ -857,15 +1072,25 @@ export function createAriHandlers(deps: AriHttpDependencies) {
     res: ServerResponse,
     fileId: string,
   ): Promise<void> {
+    const requestId = beginRequest(req, res, metrics);
     if (req.method !== "GET") {
       sendJson(res, 405, { error: { code: "METHOD_NOT_ALLOWED", message: "Use GET." } });
       return;
     }
 
-    const claims = authenticateRequest(req, res, deps);
+    const claims = await authenticateRequest(req, res, deps, metrics, requestId);
     if (!claims) return;
 
-    if (!enforceRateLimit(res, storageRateLimiter, `storage:${claims.sub}:${claims.sid}`)) {
+    if (
+      !(await enforceRateLimit(
+        res,
+        storageRateLimiter,
+        `storage:${claims.sub}:${claims.sid}`,
+        metrics,
+        logger,
+        requestId,
+      ))
+    ) {
       return;
     }
 
@@ -886,7 +1111,7 @@ export function createAriHandlers(deps: AriHttpDependencies) {
         fileId: parsedId.data,
         fileStore: dbs.fileStore,
       });
-      logger.info("storage.download.presigned", { fileId: download.fileId });
+      logger.info("storage.download.presigned", { requestId, fileId: download.fileId });
       sendJson(res, 200, download);
     } catch (err) {
       handleFileError(res, err);
@@ -894,15 +1119,25 @@ export function createAriHandlers(deps: AriHttpDependencies) {
   }
 
   async function handleFilesCollection(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const requestId = beginRequest(req, res, metrics);
     if (req.method !== "GET") {
       sendJson(res, 405, { error: { code: "METHOD_NOT_ALLOWED", message: "Use GET." } });
       return;
     }
 
-    const claims = authenticateRequest(req, res, deps);
+    const claims = await authenticateRequest(req, res, deps, metrics, requestId);
     if (!claims) return;
 
-    if (!enforceRateLimit(res, storageRateLimiter, `storage:${claims.sub}:${claims.sid}`)) {
+    if (
+      !(await enforceRateLimit(
+        res,
+        storageRateLimiter,
+        `storage:${claims.sub}:${claims.sid}`,
+        metrics,
+        logger,
+        requestId,
+      ))
+    ) {
       return;
     }
 
@@ -923,12 +1158,16 @@ export function createAriHandlers(deps: AriHttpDependencies) {
     const dbs = resolveDatabases(res);
     if (!dbs) return;
 
-    const files = await fileService.listFiles({
-      ownerId: claims.sub,
-      conversationId,
-      fileStore: dbs.fileStore,
-    });
-    sendJson(res, 200, { files });
+    try {
+      const files = await fileService.listFiles({
+        ownerId: claims.sub,
+        conversationId,
+        fileStore: dbs.fileStore,
+      });
+      sendJson(res, 200, { files });
+    } catch (err) {
+      handleFileError(res, err);
+    }
   }
 
   async function handleFileItem(
@@ -936,15 +1175,25 @@ export function createAriHandlers(deps: AriHttpDependencies) {
     res: ServerResponse,
     fileId: string,
   ): Promise<void> {
+    const requestId = beginRequest(req, res, metrics);
     if (req.method !== "DELETE") {
       sendJson(res, 405, { error: { code: "METHOD_NOT_ALLOWED", message: "Use DELETE." } });
       return;
     }
 
-    const claims = authenticateRequest(req, res, deps);
+    const claims = await authenticateRequest(req, res, deps, metrics, requestId);
     if (!claims) return;
 
-    if (!enforceRateLimit(res, storageRateLimiter, `storage:${claims.sub}:${claims.sid}`)) {
+    if (
+      !(await enforceRateLimit(
+        res,
+        storageRateLimiter,
+        `storage:${claims.sub}:${claims.sid}`,
+        metrics,
+        logger,
+        requestId,
+      ))
+    ) {
       return;
     }
 
@@ -965,10 +1214,12 @@ export function createAriHandlers(deps: AriHttpDependencies) {
         fileId: parsedId.data,
         fileStore: dbs.fileStore,
       });
-      logger.info("storage.file.deleted", { fileId: result.id });
+      metrics.recordStorageDelete();
+      logger.info("storage.file.deleted", { requestId, fileId: result.id });
       sendJson(res, 200, result);
     } catch (err) {
       logger.warn("storage.file.delete_failed", {
+        requestId,
         fileId: parsedId.data,
         code: err instanceof StorageError || err instanceof FileServiceError ? err.code : "INTERNAL_ERROR",
       });
@@ -976,8 +1227,66 @@ export function createAriHandlers(deps: AriHttpDependencies) {
     }
   }
 
+  async function handleCleanupPendingUploads(
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): Promise<void> {
+    const requestId = beginRequest(req, res, metrics);
+    if (req.method !== "GET" && req.method !== "POST") {
+      sendJson(res, 405, { error: { code: "METHOD_NOT_ALLOWED", message: "Use GET or POST." } });
+      return;
+    }
+
+    if (!deps.config.cronSecret || deps.config.cronSecret.length < 16) {
+      sendJson(res, 503, {
+        error: {
+          code: "CRON_NOT_CONFIGURED",
+          message: "Scheduled cleanup endpoint is not configured.",
+        },
+      });
+      return;
+    }
+
+    const bearer = extractBearerToken(req.headers.authorization);
+    if (!bearer || !verifyAccessCode(bearer, deps.config.cronSecret)) {
+      metrics.recordAuthRejected();
+      logger.warn("storage.cleanup.unauthorized", { requestId });
+      sendJson(res, 401, {
+        error: { code: "UNAUTHORIZED", message: "Invalid cleanup authorization token." },
+      });
+      return;
+    }
+
+    if (!storage.isConfigured()) {
+      sendJson(res, 503, {
+        error: {
+          code: "STORAGE_NOT_CONFIGURED",
+          message: "Cloudflare R2 file storage is not configured on the backend.",
+        },
+      });
+      return;
+    }
+
+    const dbs = resolveDatabases(res);
+    if (!dbs) return;
+
+    try {
+      const summary = await cleanupExpiredPendingUploads({
+        fileStore: dbs.fileStore,
+        storage,
+        now,
+        logger,
+      });
+      logger.info("storage.cleanup.completed", { requestId, ...summary });
+      sendJson(res, 200, { status: "ok", requestId, ...summary });
+    } catch (err) {
+      handleFileError(res, err);
+    }
+  }
+
   return {
     handleHealth,
+    handleReady,
     handleCreateSession,
     handleLogout,
     handleChat,
@@ -988,5 +1297,6 @@ export function createAriHandlers(deps: AriHttpDependencies) {
     handleDownloadFileUrl,
     handleFilesCollection,
     handleFileItem,
+    handleCleanupPendingUploads,
   };
 }

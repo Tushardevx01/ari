@@ -23,8 +23,11 @@ import tech.tushardevx01.ari.data.remote.OkHttpR2TransferClient
 import tech.tushardevx01.ari.data.remote.R2TransferClient
 import tech.tushardevx01.ari.data.security.KeystoreSessionStore
 import tech.tushardevx01.ari.data.security.SessionStore
+import tech.tushardevx01.ari.device.AndroidConnectivityMonitor
 import tech.tushardevx01.ari.device.AndroidDeviceInfoProvider
+import tech.tushardevx01.ari.device.ConnectivityMonitor
 import tech.tushardevx01.ari.device.DeviceInfoProvider
+import tech.tushardevx01.ari.domain.local.LocalCommandEngine
 import tech.tushardevx01.ari.domain.repository.ConversationRepository
 import tech.tushardevx01.ari.domain.repository.FileTransferRepository
 import tech.tushardevx01.ari.domain.repository.PreferencesRepository
@@ -36,11 +39,11 @@ import tech.tushardevx01.ari.domain.usecase.SyncCloudConversationsUseCase
 import tech.tushardevx01.ari.domain.usecase.UpdatePreferencesUseCase
 import tech.tushardevx01.ari.permissions.AriPermissionInspector
 import tech.tushardevx01.ari.permissions.PermissionInspector
-import tech.tushardevx01.ari.voice.PreviewVoiceController
+import tech.tushardevx01.ari.voice.AndroidVoiceController
 import tech.tushardevx01.ari.voice.VoiceController
 
 /**
- * Manual dependency container for Phase 3.
+ * Manual dependency container for ARI production builds.
  * Keeps startup instant and preserves clean interfaces without reflection overhead.
  */
 class AppContainer(context: Context) {
@@ -75,9 +78,11 @@ class AppContainer(context: Context) {
         sessionStore = sessionStore,
     )
 
-    val voiceController: VoiceController = PreviewVoiceController()
+    val voiceController: VoiceController = AndroidVoiceController(context)
     val deviceInfoProvider: DeviceInfoProvider = AndroidDeviceInfoProvider()
-    val permissionInspector: PermissionInspector = AriPermissionInspector()
+    val connectivityMonitor: ConnectivityMonitor = AndroidConnectivityMonitor(context)
+    val localCommandEngine = LocalCommandEngine(clock = clock, deviceInfoProvider = deviceInfoProvider)
+    val permissionInspector: PermissionInspector = AriPermissionInspector(context)
 
     val observeConversationUseCase = ObserveConversationUseCase(conversationRepository)
     val sendUserMessageUseCase = SendUserMessageUseCase(
@@ -85,6 +90,9 @@ class AppContainer(context: Context) {
         preferencesRepository = preferencesRepository,
         aiEngine = aiEngine,
         clock = clock,
+        localCommandEngine = localCommandEngine,
+        connectivityMonitor = connectivityMonitor,
+        hasValidSession = { sessionStore.getValidSession() != null },
     )
     val clearConversationUseCase = ClearConversationUseCase(conversationRepository)
     val observePreferencesUseCase = ObservePreferencesUseCase(preferencesRepository)

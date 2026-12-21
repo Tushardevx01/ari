@@ -62,6 +62,11 @@ data class AssistantUiState(
     val activeConversationId: String? = null,
     val inputText: String = "",
     val isMicrophoneActive: Boolean = false,
+    val isOnline: Boolean = true,
+    val voicePartialTranscript: String? = null,
+    val voiceErrorMessage: String? = null,
+    val isVoicePermissionPermanentlyDenied: Boolean = false,
+    val isSpeechInputAvailable: Boolean = true,
     val hapticsEnabled: Boolean = true,
     val selectedProvider: AiProviderOption = AiProviderOption.AUTO,
     val isGenerating: Boolean = false,
@@ -89,6 +94,7 @@ data class AssistantUiState(
         get() = when {
             isGenerating && activeProviderLabel != null -> activeProviderLabel
             selectedProvider == AiProviderOption.NONE -> "Local"
+            !isOnline -> "Offline"
             !isSignedIn -> "Sign in"
             else -> selectedProvider.label.substringBefore(" ")
         }

@@ -63,6 +63,7 @@ import tech.tushardevx01.ari.domain.model.AssistantState
 import tech.tushardevx01.ari.domain.model.ConversationSummary
 import tech.tushardevx01.ari.presentation.assistant.components.StateIndicatorRow
 import tech.tushardevx01.ari.presentation.assistant.components.VoiceOrbButton
+import tech.tushardevx01.ari.presentation.assistant.components.openAppSettingsScreen
 import tech.tushardevx01.ari.presentation.home.AriCapabilityItem
 import tech.tushardevx01.ari.presentation.home.AriFeatureCatalog
 import tech.tushardevx01.ari.presentation.home.formatConversationTimestamp
@@ -589,6 +590,18 @@ fun AriCapabilitiesSheet(
                                     onOpenFiles()
                                 }
                             }
+                            "Explicit Voice Input & Speech" -> {
+                                {
+                                    onDismiss()
+                                    onOpenVoice()
+                                }
+                            }
+                            "Local Offline Commands" -> {
+                                {
+                                    onDismiss()
+                                    onOpenChat()
+                                }
+                            }
                             else -> null
                         },
                     )
@@ -609,14 +622,7 @@ fun AriCapabilitiesSheet(
                 ) { item ->
                     CapabilityRow(
                         item = item,
-                        onClick = if (item.title == "Live Voice Recognition") {
-                            {
-                                onDismiss()
-                                onOpenVoice()
-                            }
-                        } else {
-                            null
-                        },
+                        onClick = null,
                     )
                 }
             }
@@ -682,12 +688,17 @@ private fun CapabilityRow(
 fun VoicePreviewSheet(
     assistantState: AssistantState,
     hapticsEnabled: Boolean,
+    partialTranscript: String? = null,
+    voiceError: String? = null,
+    isPermissionPermanentlyDenied: Boolean = false,
     onVoiceButtonTapped: () -> Unit,
+    onDismissVoiceError: () -> Unit = {},
     onStateSelected: (AssistantState) -> Unit,
     onOpenChat: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = AriTheme.colors
+    val context = androidx.compose.ui.platform.LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
@@ -716,7 +727,7 @@ fun VoicePreviewSheet(
                         color = colors.textPrimary,
                     )
                     Text(
-                        text = "Preview state machine · Microphone capture not enabled yet",
+                        text = "Explicit-permission voice input · Wake-word disabled",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textTertiary,
                     )
@@ -739,10 +750,31 @@ fun VoicePreviewSheet(
                     color = colors.textPrimary,
                 )
                 Text(
-                    text = assistantState.statusDetail,
+                    text = partialTranscript?.let { "Heard: \"$it\"" }
+                        ?: voiceError
+                        ?: assistantState.statusDetail,
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary,
+                    color = if (voiceError != null) colors.danger else colors.textSecondary,
                 )
+            }
+
+            if (voiceError != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    if (isPermissionPermanentlyDenied) {
+                        Text(
+                            text = "Open App Settings",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.accentPrimary,
+                            modifier = Modifier.clickable { openAppSettingsScreen(context) },
+                        )
+                    }
+                    Text(
+                        text = "Dismiss",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.textSecondary,
+                        modifier = Modifier.clickable(onClick = onDismissVoiceError),
+                    )
+                }
             }
 
             StateIndicatorRow(

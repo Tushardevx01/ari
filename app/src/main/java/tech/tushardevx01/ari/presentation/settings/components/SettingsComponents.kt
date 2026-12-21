@@ -26,7 +26,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import tech.tushardevx01.ari.core.ui.icons.AriIcons
 import tech.tushardevx01.ari.core.ui.theme.AriTheme
@@ -38,19 +41,21 @@ fun SettingsSection(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = AriTheme.colors
+    val shape = RoundedCornerShape(22.dp)
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = title.uppercase(),
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.textTertiary,
-            modifier = Modifier.padding(start = 6.dp, bottom = 8.dp),
+            text = title,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = colors.textPrimary,
+            modifier = Modifier.padding(start = 6.dp, bottom = 10.dp),
         )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .shadow(elevation = 3.dp, shape = shape, clip = false)
+                .clip(shape)
                 .background(colors.surface)
-                .border(width = 1.dp, color = colors.border, shape = RoundedCornerShape(16.dp)),
+                .border(width = 1.dp, color = colors.border, shape = shape),
             content = content,
         )
     }
@@ -87,17 +92,22 @@ fun ProviderOptionRow(
     ) {
         Box(
             modifier = Modifier
-                .size(20.dp)
+                .size(22.dp)
                 .clip(CircleShape)
-                .background(if (selected) colors.accentPrimary else Color.Transparent)
-                .border(
-                    width = 1.5.dp,
-                    color = when {
-                        selected -> colors.accentPrimary
-                        enabled -> colors.borderStrong
-                        else -> colors.border
+                .then(
+                    if (selected) {
+                        Modifier.background(
+                            Brush.linearGradient(colors = listOf(colors.gradientStart, colors.gradientEnd)),
+                        )
+                    } else {
+                        Modifier
+                            .background(Color.Transparent)
+                            .border(
+                                width = 1.5.dp,
+                                color = if (enabled) colors.borderStrong else colors.border,
+                                shape = CircleShape,
+                            )
                     },
-                    shape = CircleShape,
                 ),
             contentAlignment = Alignment.Center,
         ) {
@@ -105,7 +115,7 @@ fun ProviderOptionRow(
                 Icon(
                     imageVector = AriIcons.Check,
                     contentDescription = null,
-                    tint = colors.onAccent,
+                    tint = Color.White,
                     modifier = Modifier.size(13.dp),
                 )
             }

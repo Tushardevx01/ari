@@ -115,7 +115,34 @@ export const fileObjects = pgTable(
   ],
 );
 
+export const revokedSessions = pgTable(
+  "revoked_sessions",
+  {
+    sid: text("sid").primaryKey(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("revoked_sessions_expires_idx").on(table.expiresAt),
+  ],
+);
+
+export const rateLimitCounters = pgTable(
+  "rate_limit_counters",
+  {
+    bucketKey: text("bucket_key").primaryKey(),
+    windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+    requestCount: integer("request_count").notNull().default(1),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("rate_limit_counters_updated_idx").on(table.updatedAt),
+  ],
+);
+
 export type ConversationRow = typeof conversations.$inferSelect;
 export type MessageRow = typeof messages.$inferSelect;
 export type ProviderAttemptRow = typeof providerAttempts.$inferSelect;
 export type FileObjectRow = typeof fileObjects.$inferSelect;
+export type RevokedSessionRow = typeof revokedSessions.$inferSelect;
+export type RateLimitCounterRow = typeof rateLimitCounters.$inferSelect;

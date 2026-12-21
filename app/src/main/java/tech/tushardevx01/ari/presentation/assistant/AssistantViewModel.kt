@@ -18,8 +18,11 @@ import tech.tushardevx01.ari.core.result.AriResult
 import tech.tushardevx01.ari.data.remote.AttachmentFileGateway
 import tech.tushardevx01.ari.data.remote.LocalFileSourceResolver
 import tech.tushardevx01.ari.data.security.SessionStore
+import tech.tushardevx01.ari.device.ConnectivityMonitor
+import tech.tushardevx01.ari.device.StaticConnectivityMonitor
 import tech.tushardevx01.ari.domain.model.AssistantState
 import tech.tushardevx01.ari.domain.model.FileValidationRules
+import tech.tushardevx01.ari.domain.model.MessageAuthor
 import tech.tushardevx01.ari.domain.model.StoredFile
 import tech.tushardevx01.ari.domain.repository.ConversationRepository
 import tech.tushardevx01.ari.domain.repository.FileTransferRepository
@@ -33,8 +36,8 @@ import tech.tushardevx01.ari.voice.VoiceController
 import java.util.UUID
 
 class AssistantViewModel(
-    observeConversationUseCase: ObserveConversationUseCase,
-    observePreferencesUseCase: ObservePreferencesUseCase,
+    private val observeConversationUseCase: ObserveConversationUseCase,
+    private val observePreferencesUseCase: ObservePreferencesUseCase,
     private val conversationRepository: ConversationRepository,
     private val sendUserMessageUseCase: SendUserMessageUseCase,
     private val clearConversationUseCase: ClearConversationUseCase,
@@ -45,6 +48,7 @@ class AssistantViewModel(
     private val localFileResolver: LocalFileSourceResolver? = null,
     private val attachmentFileGateway: AttachmentFileGateway? = null,
     private val dispatchers: DispatcherProvider = DefaultDispatcherProvider(),
+    private val connectivityMonitor: ConnectivityMonitor = StaticConnectivityMonitor(true),
 ) : ViewModel() {
 
     private val inputText = MutableStateFlow("")
@@ -52,6 +56,8 @@ class AssistantViewModel(
     private val activeProviderLabel = MutableStateFlow<String?>(null)
     private val isHistoryLoading = MutableStateFlow(false)
     private val historyError = MutableStateFlow<String?>(null)
+    private val vmVoiceError = MutableStateFlow<String?>(null)
+    private val voicePermissionPermanentlyDenied = MutableStateFlow(false)
 
     private val pendingAttachments = MutableStateFlow<List<PendingAttachmentUiState>>(emptyList())
     private val attachmentBannerError = MutableStateFlow<String?>(null)
@@ -84,13 +90,36 @@ class AssistantViewModel(
         val openEvent: DownloadedFileOpenEvent?,
     )
 
+    private data class VoiceUiBundle(
+        val isOnline: Boolean,
+        val partialTranscript: String?,
+        val errorMessage: String?,
+        val permanentlyDenied: Boolean,
+    )
+
+    private val voiceUiFlow = combine(
+        connectivityMonitor.isOnline,
+        voiceController.partialTranscript,
+        voiceController.voiceError,
+        vmVoiceError,
+        voicePermissionPermanentlyDenied,
+    ) { online, partial, controllerErr, vmErr, permDenied ->
+        VoiceUiBundle(
+            isOnline = online,
+            partialTranscript = partial,
+            errorMessage = vmErr ?: controllerErr,
+            permanentlyDenied = permDenied,
+        )
+    }
+
     private val transientFlow = combine(
         isGenerating,
         activeProviderLabel,
         isHistoryLoading,
         historyError,
-    ) { generating, provider, loading, error ->
-        TransientState(generating, provider, loading, error)
+        voiceUiFlow,
+    ) { generating, provider, loading, error, voice ->
+        listOf(generating, provider, loading, error, voice)
     }
 
     private val attachmentMetaFlow = combine(
@@ -130,7 +159,13 @@ class AssistantViewModel(
         @Suppress("UNCHECKED_CAST")
         val prefs = packed[1] as tech.tushardevx01.ari.domain.model.UserPreferences
         val session = packed[2] as tech.tushardevx01.ari.data.security.StoredSession?
-        val transient = packed[3] as TransientState
+        @Suppress("UNCHECKED_CAST")
+        val transientList = packed[3] as List<Any?>
+        val generating = transientList[0] as Boolean
+        val activeProv = transientList[1] as String?
+        val historyLoading = transientList[2] as Boolean
+        val histError = transientList[3] as String?
+        val voice = transientList[4] as VoiceUiBundle
         val attachments = packed[4] as AttachmentBundle
 
         AssistantUiState(
@@ -139,14 +174,19 @@ class AssistantViewModel(
             conversations = conversations,
             activeConversationId = activeId,
             inputText = draft,
-            isMicrophoneActive = voiceController.isMicrophoneActive,
+            isMicrophoneActive = state == AssistantState.LISTENING,
+            isOnline = voice.isOnline,
+            voicePartialTranscript = voice.partialTranscript,
+            voiceErrorMessage = voice.errorMessage,
+            isVoicePermissionPermanentlyDenied = voice.permanentlyDenied,
+            isSpeechInputAvailable = voiceController.isSpeechRecognitionAvailable,
             hapticsEnabled = prefs.voicePreferences.hapticsEnabled,
             selectedProvider = prefs.selectedProvider,
-            isGenerating = transient.isGenerating,
-            activeProviderLabel = transient.activeProviderLabel,
+            isGenerating = generating,
+            activeProviderLabel = activeProv,
             isSignedIn = session != null && !session.isExpired(),
-            isHistoryLoading = transient.isHistoryLoading,
-            historyError = transient.historyError,
+            isHistoryLoading = historyLoading,
+            historyError = histError,
             pendingAttachments = attachments.pending,
             attachmentBannerError = attachments.bannerError,
             conversationAttachments = attachments.conversationFiles,
@@ -192,11 +232,15 @@ class AssistantViewModel(
         activeGenerationJob = null
         isGenerating.value = false
         activeProviderLabel.value = null
+        voiceController.stopListening()
+        voiceController.stopSpeaking()
         voiceController.reset()
     }
 
     private fun launchGeneration(prompt: String, isRetry: Boolean) {
         activeGenerationJob?.cancel()
+        voiceController.stopListening()
+        voiceController.stopSpeaking()
         activeGenerationJob = viewModelScope.launch {
             isGenerating.value = true
             activeProviderLabel.value = null
@@ -212,7 +256,19 @@ class AssistantViewModel(
                             voiceController.setState(AssistantState.SPEAKING)
                         }
                         SendMessageStatus.Completed -> {
-                            voiceController.reset()
+                            val voicePrefs = observePreferencesUseCase().value.voicePreferences
+                            val lastAssistant = conversationRepository.messages.value.lastOrNull {
+                                it.author == MessageAuthor.ASSISTANT && it.content.isNotBlank()
+                            }
+                            if (voicePrefs.spokenRepliesEnabled && lastAssistant != null) {
+                                voiceController.speak(
+                                    text = lastAssistant.content,
+                                    speechRate = voicePrefs.speechRate,
+                                    speechPitch = voicePrefs.speechPitch,
+                                )
+                            } else {
+                                voiceController.reset()
+                            }
                             refreshCloudConversations()
                         }
                         is SendMessageStatus.Notice -> {
@@ -225,6 +281,7 @@ class AssistantViewModel(
                     }
                 }
             } catch (_: CancellationException) {
+                voiceController.stopSpeaking()
                 voiceController.reset()
             } finally {
                 isGenerating.value = false
@@ -295,8 +352,55 @@ class AssistantViewModel(
         }
     }
 
+    fun onStartVoiceInput(autoSend: Boolean = true) {
+        if (isGenerating.value) return
+        vmVoiceError.value = null
+        voicePermissionPermanentlyDenied.value = false
+        voiceController.clearVoiceError()
+        voiceController.startListening { transcript ->
+            val clean = transcript.trim()
+            if (clean.isEmpty()) return@startListening
+            if (autoSend && !isGenerating.value) {
+                inputText.value = ""
+                launchGeneration(clean, isRetry = false)
+            } else {
+                inputText.value = clean
+            }
+        }
+    }
+
+    fun onStopVoiceInput() {
+        voiceController.stopListening()
+    }
+
+    fun onStopVoiceSpeaking() {
+        voiceController.stopSpeaking()
+    }
+
+    fun onVoicePermissionDenied(permanentlyDenied: Boolean) {
+        voicePermissionPermanentlyDenied.value = permanentlyDenied
+        vmVoiceError.value = if (permanentlyDenied) {
+            "Microphone access was permanently denied. Enable it in App Settings to use voice input."
+        } else {
+            "Microphone permission is required for voice input. You can continue using text input."
+        }
+        voiceController.reset()
+    }
+
+    fun onDismissVoiceError() {
+        vmVoiceError.value = null
+        voicePermissionPermanentlyDenied.value = false
+        voiceController.clearVoiceError()
+    }
+
     fun onStateSelected(state: AssistantState) {
         if (!isGenerating.value) {
+            if (state != AssistantState.SPEAKING) {
+                voiceController.stopSpeaking()
+            }
+            if (state != AssistantState.LISTENING) {
+                voiceController.stopListening()
+            }
             voiceController.setState(state)
         }
     }
@@ -704,6 +808,8 @@ class AssistantViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        voiceController.stopListening()
+        voiceController.stopSpeaking()
         activeUploadJobs.values.forEach { it.cancel() }
         activeUploadJobs.clear()
         activeDownloadJobs.values.forEach { it.cancel() }

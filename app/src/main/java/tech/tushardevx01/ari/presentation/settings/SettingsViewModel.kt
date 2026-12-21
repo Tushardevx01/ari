@@ -33,11 +33,11 @@ class SettingsViewModel(
     private val syncCloudConversationsUseCase: SyncCloudConversationsUseCase,
     private val backendApi: AriBackendApi,
     private val sessionStore: SessionStore,
-    permissionInspector: PermissionInspector,
+    private val permissionInspector: PermissionInspector,
     deviceInfoProvider: DeviceInfoProvider,
 ) : ViewModel() {
 
-    private val permissions = permissionInspector.inspectDeclaredPermissions()
+    private val permissionsFlow = MutableStateFlow(permissionInspector.inspectDeclaredPermissions())
     private val deviceMetadata = deviceInfoProvider.getMetadata()
 
     private val isAuthBusy = MutableStateFlow(false)
@@ -64,13 +64,28 @@ class SettingsViewModel(
         BackendState(busy, feedback, error, checking, caps)
     }
 
-    val uiState: StateFlow<SettingsUiState> = combine(
+    private val baseFlow = combine(
         observePreferencesUseCase(),
         observeConversationUseCase(),
         conversationRepository.conversations,
         sessionStore.sessionFlow,
         backendFlow,
     ) { preferences, messages, cloudList, session, backend ->
+        listOf(preferences, messages, cloudList, session, backend)
+    }
+
+    val uiState: StateFlow<SettingsUiState> = combine(
+        baseFlow,
+        permissionsFlow,
+    ) { packed, permissions ->
+        @Suppress("UNCHECKED_CAST")
+        val preferences = packed[0] as tech.tushardevx01.ari.domain.model.UserPreferences
+        @Suppress("UNCHECKED_CAST")
+        val messages = packed[1] as List<tech.tushardevx01.ari.domain.model.ConversationMessage>
+        @Suppress("UNCHECKED_CAST")
+        val cloudList = packed[2] as List<tech.tushardevx01.ari.domain.model.ConversationSummary>
+        val session = packed[3] as tech.tushardevx01.ari.data.security.StoredSession?
+        val backend = packed[4] as BackendState
         val validSession = session?.takeUnless { it.isExpired() }
         SettingsUiState(
             preferences = preferences,
@@ -91,11 +106,15 @@ class SettingsViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = SettingsUiState(
             preferences = observePreferencesUseCase().value,
-            permissions = permissions,
+            permissions = permissionsFlow.value,
             deviceMetadata = deviceMetadata,
             messageCount = observeConversationUseCase().value.size,
         ),
     )
+
+    fun refreshPermissions() {
+        permissionsFlow.value = permissionInspector.inspectDeclaredPermissions()
+    }
 
     fun onThemeModeSelected(mode: ThemeMode) {
         viewModelScope.launch { updatePreferencesUseCase.setThemeMode(mode) }

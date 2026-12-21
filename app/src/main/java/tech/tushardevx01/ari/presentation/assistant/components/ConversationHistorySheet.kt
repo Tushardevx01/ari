@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import tech.tushardevx01.ari.core.ui.icons.AriIcons
@@ -171,15 +172,17 @@ fun ConversationHistorySheet(
                     ) {
                         items(items = conversations, key = { it.id }) { summary ->
                             val isActive = summary.id == activeConversationId
+                            val rowShape = RoundedCornerShape(18.dp)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(if (isActive) colors.surfaceElevated else colors.background)
+                                    .shadow(elevation = 2.dp, shape = rowShape, clip = false)
+                                    .clip(rowShape)
+                                    .background(if (isActive) colors.cardTintBlue else colors.surface)
                                     .border(
                                         width = 1.dp,
                                         color = if (isActive) colors.accentPrimary.copy(alpha = 0.55f) else colors.border,
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = rowShape,
                                     )
                                     .clickable {
                                         onOpenConversation(summary.id)
@@ -189,6 +192,20 @@ fun ConversationHistorySheet(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(colors.cardTintBlue),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = AriIcons.ChatBubble,
+                                        contentDescription = null,
+                                        tint = colors.accentPrimary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = summary.title,

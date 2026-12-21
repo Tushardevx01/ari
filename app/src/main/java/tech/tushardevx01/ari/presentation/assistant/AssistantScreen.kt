@@ -40,12 +40,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import tech.tushardevx01.ari.core.ui.components.AriBrandMark
 import tech.tushardevx01.ari.core.ui.icons.AriIcons
 import tech.tushardevx01.ari.core.ui.theme.AriTheme
@@ -60,6 +64,8 @@ import tech.tushardevx01.ari.presentation.assistant.components.MessageInputBar
 import tech.tushardevx01.ari.presentation.assistant.components.MessageList
 import tech.tushardevx01.ari.presentation.assistant.components.StateIndicatorRow
 import tech.tushardevx01.ari.presentation.assistant.components.VoiceOrbButton
+import tech.tushardevx01.ari.presentation.assistant.components.openAppSettingsScreen
+import tech.tushardevx01.ari.presentation.assistant.components.rememberVoiceActionHandler
 
 @Composable
 fun AssistantScreen(
@@ -69,6 +75,10 @@ fun AssistantScreen(
     onStopGeneration: () -> Unit,
     onRetryMessage: (prompt: String, failedMessageId: String) -> Unit,
     onVoiceButtonTapped: () -> Unit,
+    onStopVoiceInput: () -> Unit = {},
+    onStopVoiceSpeaking: () -> Unit = {},
+    onVoicePermissionDenied: (Boolean) -> Unit = {},
+    onDismissVoiceError: () -> Unit = {},
     onStateSelected: (AssistantState) -> Unit,
     onClearLocalSession: () -> Unit,
     onRefreshHistory: () -> Unit,
@@ -117,6 +127,15 @@ fun AssistantScreen(
         openDocumentsLauncher.launch(FileValidationRules.DEFAULT_ALLOWED_MIME_TYPES.toTypedArray())
     }
 
+    val handleVoiceTap = rememberVoiceActionHandler(
+        assistantState = uiState.assistantState,
+        isMicrophoneActive = uiState.isMicrophoneActive,
+        onStartListening = onVoiceButtonTapped,
+        onStopListening = onStopVoiceInput,
+        onStopSpeaking = onStopVoiceSpeaking,
+        onPermissionDenied = onVoicePermissionDenied,
+    )
+
     LaunchedEffect(uiState.downloadedOpenEvent) {
         val event = uiState.downloadedOpenEvent ?: return@LaunchedEffect
         val viewIntent = Intent(Intent.ACTION_VIEW)
@@ -132,10 +151,18 @@ fun AssistantScreen(
         }
     }
 
+    val backgroundBrush = Brush.verticalGradient(
+        colors = listOf(
+            colors.backgroundGlowTop,
+            colors.background,
+            colors.background,
+        ),
+    )
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background)
+            .background(backgroundBrush)
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding(),
@@ -158,7 +185,73 @@ fun AssistantScreen(
             onOpenSettings = onOpenSettings,
         )
 
-        HorizontalDivider(color = colors.border.copy(alpha = 0.65f), thickness = 1.dp)
+        HorizontalDivider(color = colors.border.copy(alpha = 0.35f), thickness = 1.dp)
+
+        if (!uiState.isOnline) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.surfaceElevated)
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = AriIcons.Info,
+                    contentDescription = null,
+                    tint = colors.accentPrimary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = "Offline mode · Local commands (/help, /time, /date, /status) work without internet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
+                )
+            }
+        }
+
+        if (uiState.voicePartialTranscript != null || uiState.voiceErrorMessage != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        if (uiState.voiceErrorMessage != null) {
+                            colors.danger.copy(alpha = 0.12f)
+                        } else {
+                            colors.accentMuted
+                        },
+                    )
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = uiState.voiceErrorMessage
+                        ?: "Listening: \"${uiState.voicePartialTranscript}\"",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (uiState.voiceErrorMessage != null) colors.danger else colors.textPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                if (uiState.voiceErrorMessage != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (uiState.isVoicePermissionPermanentlyDenied) {
+                            Text(
+                                text = "Settings",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.accentPrimary,
+                                modifier = Modifier.clickable { openAppSettingsScreen(context) },
+                            )
+                        }
+                        Text(
+                            text = "Dismiss",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.textSecondary,
+                            modifier = Modifier.clickable(onClick = onDismissVoiceError),
+                        )
+                    }
+                }
+            }
+        }
 
         AnimatedContent(
             targetState = uiState.hasMessages,
@@ -173,13 +266,13 @@ fun AssistantScreen(
                     uiState = uiState,
                     onRetryMessage = onRetryMessage,
                     onStopGeneration = onStopGeneration,
-                    onVoiceButtonTapped = onVoiceButtonTapped,
+                    onVoiceButtonTapped = handleVoiceTap,
                     onStateSelected = onStateSelected,
                 )
             } else {
                 EmptyAssistantStage(
                     uiState = uiState,
-                    onVoiceButtonTapped = onVoiceButtonTapped,
+                    onVoiceButtonTapped = handleVoiceTap,
                     onStateSelected = onStateSelected,
                 )
             }
@@ -201,9 +294,11 @@ fun AssistantScreen(
         MessageInputBar(
             text = uiState.inputText,
             canSend = uiState.canSendMessage,
+            isListening = uiState.isMicrophoneActive,
             onTextChanged = onInputTextChanged,
             onSend = onSendMessage,
             onAttachFiles = launchDocumentPicker,
+            onVoiceTap = handleVoiceTap,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
         )
     }
@@ -281,17 +376,24 @@ private fun AssistantTopBar(
                 )
             }
             AriBrandMark(modifier = Modifier.size(28.dp))
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = "ARI",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = colors.textPrimary,
                 )
-                Text(
-                    text = "${assistantState.displayLabel} · $modeLabel",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.textTertiary,
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(colors.cardTintBlue)
+                        .padding(horizontal = 8.dp, vertical = 1.dp),
+                ) {
+                    Text(
+                        text = "${assistantState.displayLabel} · $modeLabel",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.accentPrimary,
+                    )
+                }
             }
         }
 
@@ -346,6 +448,7 @@ private fun TopBarIconButton(
     Box(
         modifier = Modifier
             .size(40.dp)
+            .shadow(elevation = 3.dp, shape = CircleShape, clip = false)
             .clip(CircleShape)
             .background(colors.surface)
             .border(width = 1.dp, color = colors.border, shape = CircleShape)
@@ -356,7 +459,7 @@ private fun TopBarIconButton(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = colors.textSecondary,
+            tint = colors.textPrimary,
             modifier = Modifier.size(18.dp),
         )
     }
@@ -371,59 +474,55 @@ private fun EmptyAssistantStage(
     val colors = AriTheme.colors
 
     Column(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = when (uiState.assistantState) {
-                    AssistantState.IDLE -> "Ready when you are"
-                    AssistantState.LISTENING -> "Listening"
-                    AssistantState.THINKING -> "Thinking"
-                    AssistantState.SPEAKING -> "Speaking"
-                },
-                style = MaterialTheme.typography.headlineMedium,
-                color = colors.textPrimary,
-                textAlign = TextAlign.Center,
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = uiState.assistantState.statusDetail,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.textSecondary,
-                textAlign = TextAlign.Center,
-            )
-        }
-
-        Spacer(modifier = Modifier.height(40.dp))
-
         VoiceOrbButton(
             state = uiState.assistantState,
             hapticsEnabled = uiState.hapticsEnabled,
             onClick = onVoiceButtonTapped,
-            size = 164.dp,
-        )
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        Text(
-            text = "Tap the orb to cycle voice states",
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.textTertiary,
+            size = 186.dp,
         )
 
         Spacer(modifier = Modifier.height(28.dp))
 
+        Text(
+            text = when (uiState.assistantState) {
+                AssistantState.IDLE -> "What can I do\nfor you now?"
+                AssistantState.LISTENING -> "Listening…"
+                AssistantState.THINKING -> "Thinking…"
+                AssistantState.SPEAKING -> "Speaking"
+            },
+            style = MaterialTheme.typography.headlineMedium.copy(
+                fontSize = 27.sp,
+                lineHeight = 34.sp,
+                fontWeight = FontWeight.Bold,
+            ),
+            color = colors.textPrimary,
+            textAlign = TextAlign.Center,
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            text = if (uiState.assistantState == AssistantState.IDLE && uiState.isSpeechInputAvailable) {
+                "Tap the sphere to speak · Type below anytime"
+            } else {
+                uiState.assistantState.statusDetail
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.textSecondary,
+            textAlign = TextAlign.Center,
+        )
+
+        Spacer(modifier = Modifier.height(24.dp))
+
         StateIndicatorRow(
             selectedState = uiState.assistantState,
             onStateSelected = onStateSelected,
-            modifier = Modifier.padding(horizontal = 12.dp),
         )
     }
 }
@@ -437,6 +536,7 @@ private fun ActiveConversationContent(
     onStateSelected: (AssistantState) -> Unit,
 ) {
     val colors = AriTheme.colors
+    val dockShape = RoundedCornerShape(22.dp)
 
     Column(modifier = Modifier.fillMaxSize()) {
         MessageList(
@@ -447,27 +547,27 @@ private fun ActiveConversationContent(
                 .fillMaxWidth(),
         )
 
-        HorizontalDivider(color = colors.border.copy(alpha = 0.55f), thickness = 1.dp)
-
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 10.dp, bottom = 2.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .shadow(elevation = 3.dp, shape = dockShape, clip = false)
+                .clip(dockShape)
+                .background(colors.surface)
+                .border(1.dp, colors.border, dockShape)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 VoiceOrbButton(
                     state = uiState.assistantState,
                     hapticsEnabled = uiState.hapticsEnabled,
                     onClick = onVoiceButtonTapped,
-                    size = 64.dp,
+                    size = 52.dp,
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -476,7 +576,7 @@ private fun ActiveConversationContent(
                         } else {
                             uiState.assistantState.displayLabel
                         },
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.textPrimary,
                     )
                     Text(
@@ -486,7 +586,7 @@ private fun ActiveConversationContent(
                             uiState.assistantState.statusDetail
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = colors.textTertiary,
+                        color = colors.textSecondary,
                     )
                 }
 
@@ -494,8 +594,8 @@ private fun ActiveConversationContent(
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(colors.surfaceElevated)
-                            .border(1.dp, colors.borderStrong, RoundedCornerShape(50))
+                            .background(colors.cardTintBlue)
+                            .border(1.dp, colors.accentPrimary.copy(alpha = 0.45f), RoundedCornerShape(50))
                             .clickable(onClick = onStopGeneration)
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -510,7 +610,7 @@ private fun ActiveConversationContent(
                         Text(
                             text = "Stop",
                             style = MaterialTheme.typography.labelMedium,
-                            color = colors.textPrimary,
+                            color = colors.accentPrimary,
                         )
                     }
                 }
@@ -519,7 +619,6 @@ private fun ActiveConversationContent(
             StateIndicatorRow(
                 selectedState = uiState.assistantState,
                 onStateSelected = onStateSelected,
-                modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
     }

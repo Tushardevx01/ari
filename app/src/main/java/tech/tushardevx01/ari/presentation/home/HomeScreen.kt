@@ -59,6 +59,7 @@ import tech.tushardevx01.ari.presentation.assistant.AssistantUiState
 import tech.tushardevx01.ari.presentation.assistant.components.ConversationAttachmentsSheet
 import tech.tushardevx01.ari.presentation.assistant.components.ConversationHistorySheet
 import tech.tushardevx01.ari.presentation.assistant.components.DeleteAttachmentDialog
+import tech.tushardevx01.ari.presentation.assistant.components.rememberVoiceActionHandler
 import tech.tushardevx01.ari.presentation.home.components.AriCapabilitiesSheet
 import tech.tushardevx01.ari.presentation.home.components.MeetAriBanner
 import tech.tushardevx01.ari.presentation.home.components.QuickAccessCard
@@ -76,6 +77,10 @@ fun HomeScreen(
     onDeleteCloudConversation: (String) -> Unit,
     onRefreshHistory: () -> Unit,
     onVoiceButtonTapped: () -> Unit,
+    onStopVoiceInput: () -> Unit = {},
+    onStopVoiceSpeaking: () -> Unit = {},
+    onVoicePermissionDenied: (Boolean) -> Unit = {},
+    onDismissVoiceError: () -> Unit = {},
     onStateSelected: (AssistantState) -> Unit,
     onRefreshAttachments: () -> Unit,
     onAttachmentsSelected: (List<String>) -> Unit,
@@ -126,6 +131,15 @@ fun HomeScreen(
     val launchDocumentPicker: () -> Unit = {
         openDocumentsLauncher.launch(FileValidationRules.DEFAULT_ALLOWED_MIME_TYPES.toTypedArray())
     }
+
+    val handleVoiceTap = rememberVoiceActionHandler(
+        assistantState = uiState.assistantState,
+        isMicrophoneActive = uiState.isMicrophoneActive,
+        onStartListening = onVoiceButtonTapped,
+        onStopListening = onStopVoiceInput,
+        onStopSpeaking = onStopVoiceSpeaking,
+        onPermissionDenied = onVoicePermissionDenied,
+    )
 
     LaunchedEffect(uiState.downloadedOpenEvent) {
         val event = uiState.downloadedOpenEvent ?: return@LaunchedEffect
@@ -239,10 +253,17 @@ fun HomeScreen(
         VoicePreviewSheet(
             assistantState = uiState.assistantState,
             hapticsEnabled = uiState.hapticsEnabled,
-            onVoiceButtonTapped = onVoiceButtonTapped,
+            partialTranscript = uiState.voicePartialTranscript,
+            voiceError = uiState.voiceErrorMessage,
+            isPermissionPermanentlyDenied = uiState.isVoicePermissionPermanentlyDenied,
+            onVoiceButtonTapped = handleVoiceTap,
+            onDismissVoiceError = onDismissVoiceError,
             onStateSelected = onStateSelected,
             onOpenChat = onOpenChat,
-            onDismiss = { showVoiceSheet = false },
+            onDismiss = {
+                onStopVoiceInput()
+                showVoiceSheet = false
+            },
         )
     }
 

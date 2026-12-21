@@ -32,9 +32,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import tech.tushardevx01.ari.core.ui.icons.AriIcons
@@ -80,10 +83,18 @@ fun SettingsScreen(
     var showBackendUrlDialog by remember { mutableStateOf(false) }
     var showSignInDialog by remember { mutableStateOf(false) }
 
+    val backgroundBrush = Brush.verticalGradient(
+        colors = listOf(
+            colors.backgroundGlowTop,
+            colors.background,
+            colors.background,
+        ),
+    )
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background)
+            .background(backgroundBrush)
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
@@ -96,7 +107,8 @@ fun SettingsScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(44.dp)
+                    .shadow(elevation = 3.dp, shape = CircleShape, clip = false)
                     .clip(CircleShape)
                     .background(colors.surface)
                     .border(width = 1.dp, color = colors.border, shape = CircleShape)
@@ -115,18 +127,18 @@ fun SettingsScreen(
             Column {
                 Text(
                     text = "Settings",
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = colors.textPrimary,
                 )
                 Text(
                     text = "Configure ARI providers and preferences",
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.textTertiary,
+                    color = colors.textSecondary,
                 )
             }
         }
 
-        HorizontalDivider(color = colors.border.copy(alpha = 0.65f), thickness = 1.dp)
+        HorizontalDivider(color = colors.border.copy(alpha = 0.35f), thickness = 1.dp)
 
         LazyColumn(
             modifier = Modifier
@@ -299,7 +311,7 @@ fun SettingsScreen(
                     SettingsRowDivider()
                     SettingsToggleRow(
                         title = "Spoken Replies",
-                        subtitle = "Reserved for when voice output is connected",
+                        subtitle = "Read completed assistant replies aloud using device Text-to-Speech",
                         checked = uiState.preferences.voicePreferences.spokenRepliesEnabled,
                         onCheckedChange = onSpokenRepliesChanged,
                     )

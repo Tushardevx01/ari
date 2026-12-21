@@ -47,6 +47,7 @@ const envSchema = z.object({
   SESSION_SECRET: z.string().optional().default(""),
   SESSION_TTL_SECONDS: z.coerce.number().int().min(300).max(604_800).default(86_400),
   ARI_OWNER_ID: z.string().trim().min(1).default("owner-primary"),
+  CRON_SECRET: z.string().optional().default(""),
 
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(60_000),
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().min(1).max(1_000).default(30),
@@ -115,6 +116,7 @@ export interface BackendConfig {
   sessionSecret: string;
   sessionTtlSeconds: number;
   ownerId: string;
+  cronSecret: string;
   rateLimitWindowMs: number;
   rateLimitMaxRequests: number;
   authRateLimitMaxRequests: number;
@@ -148,6 +150,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BackendConfig 
     sessionSecret: parsed.SESSION_SECRET,
     sessionTtlSeconds: parsed.SESSION_TTL_SECONDS,
     ownerId: parsed.ARI_OWNER_ID,
+    cronSecret: parsed.CRON_SECRET,
     rateLimitWindowMs: parsed.RATE_LIMIT_WINDOW_MS,
     rateLimitMaxRequests: parsed.RATE_LIMIT_MAX_REQUESTS,
     authRateLimitMaxRequests: parsed.AUTH_RATE_LIMIT_MAX_REQUESTS,

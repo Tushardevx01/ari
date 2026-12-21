@@ -7,6 +7,10 @@ import tech.tushardevx01.ari.ai.AiEngine
 import tech.tushardevx01.ari.ai.AiFailureCode
 import tech.tushardevx01.ari.ai.AiStreamEvent
 import tech.tushardevx01.ari.core.time.Clock
+import tech.tushardevx01.ari.device.ConnectivityMonitor
+import tech.tushardevx01.ari.domain.local.LocalCommandEngine
+import tech.tushardevx01.ari.domain.local.LocalCommandResult
+import tech.tushardevx01.ari.domain.model.AiProviderOption
 import tech.tushardevx01.ari.domain.model.ConversationMessage
 import tech.tushardevx01.ari.domain.model.MessageAuthor
 import tech.tushardevx01.ari.domain.model.MessageDeliveryState
@@ -29,6 +33,9 @@ class SendUserMessageUseCase(
     private val aiEngine: AiEngine,
     private val clock: Clock,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
+    private val localCommandEngine: LocalCommandEngine? = null,
+    private val connectivityMonitor: ConnectivityMonitor? = null,
+    private val hasValidSession: () -> Boolean = { true },
 ) {
     operator fun invoke(
         rawText: String,
@@ -41,7 +48,56 @@ class SendUserMessageUseCase(
         }
 
         val prefs = preferencesRepository.preferences.value
+        val online = connectivityMonitor?.isCurrentlyOnline() ?: true
+        val localResult = localCommandEngine?.evaluate(
+            input = trimmed,
+            preferences = prefs,
+            isOnline = online,
+            isSignedIn = hasValidSession(),
+        ) ?: LocalCommandResult.NotACommand
+
         val userMessageId = idGenerator()
+
+        if (localResult is LocalCommandResult.Handled) {
+            if (localResult.clearConversation) {
+                conversationRepository.clear()
+                conversationRepository.addMessage(
+                    ConversationMessage(
+                        id = idGenerator(),
+                        author = MessageAuthor.SYSTEM,
+                        content = localResult.responseText,
+                        timestampEpochMillis = clock.nowEpochMillis(),
+                        deliveryState = MessageDeliveryState.NOTICE,
+                    ),
+                )
+                emit(SendMessageStatus.Notice(localResult.responseText))
+                return@flow
+            }
+            if (!isRetry) {
+                conversationRepository.addMessage(
+                    ConversationMessage(
+                        id = userMessageId,
+                        author = MessageAuthor.USER,
+                        content = trimmed,
+                        timestampEpochMillis = clock.nowEpochMillis(),
+                        deliveryState = MessageDeliveryState.LOCAL_ONLY,
+                    ),
+                )
+            }
+            conversationRepository.addMessage(
+                ConversationMessage(
+                    id = idGenerator(),
+                    author = MessageAuthor.ASSISTANT,
+                    content = localResult.responseText,
+                    timestampEpochMillis = clock.nowEpochMillis(),
+                    deliveryState = MessageDeliveryState.LOCAL_ONLY,
+                    providerId = "local",
+                    model = "offline-command",
+                ),
+            )
+            emit(SendMessageStatus.Completed)
+            return@flow
+        }
 
         if (!isRetry) {
             conversationRepository.addMessage(
@@ -50,13 +106,30 @@ class SendUserMessageUseCase(
                     author = MessageAuthor.USER,
                     content = trimmed,
                     timestampEpochMillis = clock.nowEpochMillis(),
-                    deliveryState = if (prefs.selectedProvider.id == "none") {
+                    deliveryState = if (prefs.selectedProvider == AiProviderOption.NONE || !online) {
                         MessageDeliveryState.LOCAL_ONLY
                     } else {
                         MessageDeliveryState.SENT
                     },
                 ),
             )
+        }
+
+        if (prefs.selectedProvider != AiProviderOption.NONE && !online) {
+            val offlineMsg = "You appear to be offline. Cloud AI requires internet connectivity, but local commands (/help, /time, /date, /status, /device, /clear) still work."
+            conversationRepository.addMessage(
+                ConversationMessage(
+                    id = idGenerator(),
+                    author = MessageAuthor.ASSISTANT,
+                    content = offlineMsg,
+                    timestampEpochMillis = clock.nowEpochMillis(),
+                    deliveryState = MessageDeliveryState.FAILED,
+                    errorCode = AiFailureCode.NETWORK.name,
+                    retryPrompt = trimmed,
+                ),
+            )
+            emit(SendMessageStatus.Failed(offlineMsg, AiFailureCode.NETWORK))
+            return@flow
         }
 
         val assistantPlaceholderId = idGenerator()

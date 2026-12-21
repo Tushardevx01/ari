@@ -2,11 +2,23 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!--
-        Minimal permissions for Phase 3:
-        - INTERNET: communicates with ARI's authenticated HTTPS backend only.
-        - No RECORD_AUDIO or background permissions until voice capture phase.
+        Minimal explicit-consent permissions:
+        - INTERNET: communicates with ARI's authenticated HTTPS backend and presigned R2 URLs.
+        - ACCESS_NETWORK_STATE: detects online/offline state cleanly for local-command fallback.
+        - RECORD_AUDIO: requested ONLY at runtime when the user taps voice input (no background mic/wake-word).
     -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
 
     <application
         android:name=".AriApplication"

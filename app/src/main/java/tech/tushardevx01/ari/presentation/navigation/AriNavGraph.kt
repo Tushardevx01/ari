@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -42,6 +43,7 @@ fun AriNavGraph(
                 localFileResolver = appContainer.localFileSourceResolver,
                 attachmentFileGateway = appContainer.attachmentFileGateway,
                 dispatchers = appContainer.dispatchers,
+                connectivityMonitor = appContainer.connectivityMonitor,
             )
         },
     )
@@ -98,7 +100,11 @@ fun AriNavGraph(
                 },
                 onDeleteCloudConversation = assistantViewModel::onDeleteCloudConversation,
                 onRefreshHistory = assistantViewModel::refreshCloudConversations,
-                onVoiceButtonTapped = assistantViewModel::onVoiceButtonTapped,
+                onVoiceButtonTapped = { assistantViewModel.onStartVoiceInput(autoSend = true) },
+                onStopVoiceInput = assistantViewModel::onStopVoiceInput,
+                onStopVoiceSpeaking = assistantViewModel::onStopVoiceSpeaking,
+                onVoicePermissionDenied = assistantViewModel::onVoicePermissionDenied,
+                onDismissVoiceError = assistantViewModel::onDismissVoiceError,
                 onStateSelected = assistantViewModel::onStateSelected,
                 onRefreshAttachments = assistantViewModel::refreshConversationAttachments,
                 onAttachmentsSelected = assistantViewModel::onAttachmentsSelected,
@@ -139,7 +145,11 @@ fun AriNavGraph(
                 onSendMessage = assistantViewModel::onSendMessage,
                 onStopGeneration = assistantViewModel::onStopGeneration,
                 onRetryMessage = assistantViewModel::onRetryMessage,
-                onVoiceButtonTapped = assistantViewModel::onVoiceButtonTapped,
+                onVoiceButtonTapped = { assistantViewModel.onStartVoiceInput(autoSend = true) },
+                onStopVoiceInput = assistantViewModel::onStopVoiceInput,
+                onStopVoiceSpeaking = assistantViewModel::onStopVoiceSpeaking,
+                onVoicePermissionDenied = assistantViewModel::onVoicePermissionDenied,
+                onDismissVoiceError = assistantViewModel::onDismissVoiceError,
                 onStateSelected = assistantViewModel::onStateSelected,
                 onClearLocalSession = assistantViewModel::onClearLocalSession,
                 onRefreshHistory = assistantViewModel::refreshCloudConversations,
@@ -197,6 +207,9 @@ fun AriNavGraph(
                 },
             )
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            LaunchedEffect(Unit) {
+                viewModel.refreshPermissions()
+            }
 
             SettingsScreen(
                 uiState = uiState,

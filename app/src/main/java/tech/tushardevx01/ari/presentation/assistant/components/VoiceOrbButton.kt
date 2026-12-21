@@ -24,6 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -44,7 +46,7 @@ fun VoiceOrbButton(
     hapticsEnabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 136.dp,
+    size: Dp = 152.dp,
 ) {
     val colors = AriTheme.colors
     val haptics = LocalHapticFeedback.current
@@ -103,58 +105,66 @@ fun VoiceOrbButton(
     )
 
     val interactionSource = remember { MutableInteractionSource() }
-    val coreSize = size * 0.56f
+    val coreFraction = 0.62f
+    val coreSize = size * coreFraction
     val iconSize = (coreSize.value * 0.34f).dp
 
     Box(
         modifier = modifier
             .size(size)
             .semantics {
-                contentDescription = "Voice button, state ${state.displayLabel}. Tap to preview next state."
+                contentDescription = "Voice button, state ${state.displayLabel}."
             },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.size(size)) {
             val radius = this.size.minDimension / 2f
-            val coreRadius = radius * 0.56f
+            val coreRadius = radius * coreFraction
 
-            // Subtle outer ring framing the orb
+            // Soft luminous atmosphere backdrop around the sphere
             drawCircle(
-                color = colors.border,
-                radius = radius * 0.88f,
-                style = Stroke(width = 1.dp.toPx()),
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        stateColor.copy(alpha = if (colors.isDark) 0.24f else 0.20f),
+                        colors.accentSecondary.copy(alpha = if (colors.isDark) 0.08f else 0.06f),
+                        Color.Transparent,
+                    ),
+                    center = center,
+                    radius = radius,
+                ),
+                radius = radius,
             )
 
             when (state) {
                 AssistantState.IDLE -> {
                     drawCircle(
-                        color = stateColor.copy(alpha = 0.08f + 0.06f * breath),
-                        radius = coreRadius + radius * (0.08f + 0.05f * breath),
+                        color = stateColor.copy(alpha = 0.10f + 0.06f * breath),
+                        radius = coreRadius + radius * (0.09f + 0.05f * breath),
                     )
                     drawCircle(
-                        color = stateColor.copy(alpha = 0.25f + 0.15f * breath),
-                        radius = coreRadius + radius * 0.05f,
+                        color = stateColor.copy(alpha = 0.26f + 0.12f * breath),
+                        radius = coreRadius + radius * 0.06f,
                         style = Stroke(width = 1.25.dp.toPx()),
                     )
                 }
 
                 AssistantState.LISTENING -> {
-                    val rippleRadius = coreRadius + (radius * 0.42f * pulse)
+                    val rippleRadius = coreRadius + (radius * 0.36f * pulse)
                     drawCircle(
-                        color = stateColor.copy(alpha = (1f - pulse) * 0.38f),
+                        color = stateColor.copy(alpha = (1f - pulse) * 0.42f),
                         radius = rippleRadius,
-                        style = Stroke(width = 1.5.dp.toPx()),
+                        style = Stroke(width = 1.8.dp.toPx()),
                     )
                     val secondaryPulse = (pulse + 0.45f) % 1f
                     drawCircle(
-                        color = stateColor.copy(alpha = (1f - secondaryPulse) * 0.22f),
-                        radius = coreRadius + (radius * 0.42f * secondaryPulse),
-                        style = Stroke(width = 1.dp.toPx()),
+                        color = stateColor.copy(alpha = (1f - secondaryPulse) * 0.24f),
+                        radius = coreRadius + (radius * 0.36f * secondaryPulse),
+                        style = Stroke(width = 1.1.dp.toPx()),
                     )
                 }
 
                 AssistantState.THINKING -> {
-                    val arcDiameter = (coreRadius + radius * 0.16f) * 2f
+                    val arcDiameter = (coreRadius + radius * 0.14f) * 2f
                     val arcTopLeft = Offset(
                         x = center.x - arcDiameter / 2f,
                         y = center.y - arcDiameter / 2f,
@@ -167,7 +177,7 @@ fun VoiceOrbButton(
                             useCenter = false,
                             topLeft = arcTopLeft,
                             size = Size(arcDiameter, arcDiameter),
-                            style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round),
+                            style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round),
                         )
                         drawArc(
                             color = colors.accentSecondary.copy(alpha = 0.55f),
@@ -183,26 +193,53 @@ fun VoiceOrbButton(
 
                 AssistantState.SPEAKING -> {
                     drawCircle(
-                        color = stateColor.copy(alpha = 0.16f + 0.12f * wave),
-                        radius = coreRadius + radius * (0.09f + 0.14f * wave),
+                        color = stateColor.copy(alpha = 0.18f + 0.12f * wave),
+                        radius = coreRadius + radius * (0.08f + 0.14f * wave),
                     )
                     drawCircle(
-                        color = stateColor.copy(alpha = 0.45f - 0.18f * wave),
-                        radius = coreRadius + radius * (0.14f + 0.20f * wave),
-                        style = Stroke(width = 1.5.dp.toPx()),
+                        color = stateColor.copy(alpha = 0.48f - 0.18f * wave),
+                        radius = coreRadius + radius * (0.14f + 0.18f * wave),
+                        style = Stroke(width = 1.6.dp.toPx()),
                     )
                 }
             }
 
-            // Solid matte core button
+            // Frosted luminous spherical glass core matching the reference centerpiece
+            val sphereHighlight = Offset(
+                x = center.x - coreRadius * 0.32f,
+                y = center.y - coreRadius * 0.34f,
+            )
+            val sphereColors = if (colors.isDark) {
+                listOf(
+                    colors.surfaceSubtle.copy(alpha = 0.98f),
+                    colors.cardTintBlue.copy(alpha = 0.96f),
+                    stateColor.copy(alpha = if (state == AssistantState.IDLE) 0.24f else 0.38f),
+                )
+            } else {
+                listOf(
+                    Color.White,
+                    Color(0xFFD6ECFF),
+                    Color(0xFF9ED4FF),
+                )
+            }
+
             drawCircle(
-                color = colors.surfaceElevated,
+                brush = Brush.radialGradient(
+                    colors = sphereColors,
+                    center = sphereHighlight,
+                    radius = coreRadius * 1.45f,
+                ),
                 radius = coreRadius,
             )
             drawCircle(
-                color = if (state == AssistantState.IDLE) colors.borderStrong else stateColor.copy(alpha = 0.72f),
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (colors.isDark) 0.24f else 0.85f),
+                        stateColor.copy(alpha = if (state == AssistantState.IDLE) 0.42f else 0.82f),
+                    ),
+                ),
                 radius = coreRadius,
-                style = Stroke(width = 1.5.dp.toPx()),
+                style = Stroke(width = 1.6.dp.toPx()),
             )
         }
 
@@ -223,10 +260,15 @@ fun VoiceOrbButton(
                 ),
             contentAlignment = Alignment.Center,
         ) {
+            val iconTint = if (colors.isDark) {
+                if (state == AssistantState.IDLE) colors.textPrimary else stateColor
+            } else {
+                colors.gradientStart
+            }
             when (state) {
                 AssistantState.SPEAKING -> {
                     SpeakingBarsIndicator(
-                        color = stateColor,
+                        color = iconTint,
                         progress = wave,
                         modifier = Modifier.size(iconSize),
                     )
@@ -234,17 +276,26 @@ fun VoiceOrbButton(
 
                 AssistantState.THINKING -> {
                     ThinkingDotsIndicator(
-                        color = stateColor,
+                        color = iconTint,
                         progress = orbit / 360f,
                         modifier = Modifier.size(iconSize),
                     )
                 }
 
-                else -> {
+                AssistantState.LISTENING -> {
                     Icon(
                         imageVector = AriIcons.Microphone,
                         contentDescription = null,
-                        tint = if (state == AssistantState.IDLE) colors.textPrimary else stateColor,
+                        tint = stateColor,
+                        modifier = Modifier.size(iconSize),
+                    )
+                }
+
+                AssistantState.IDLE -> {
+                    Icon(
+                        imageVector = AriIcons.Sparkles,
+                        contentDescription = null,
+                        tint = iconTint,
                         modifier = Modifier.size(iconSize),
                     )
                 }
@@ -255,7 +306,7 @@ fun VoiceOrbButton(
 
 @Composable
 private fun SpeakingBarsIndicator(
-    color: androidx.compose.ui.graphics.Color,
+    color: Color,
     progress: Float,
     modifier: Modifier = Modifier,
 ) {
@@ -282,7 +333,7 @@ private fun SpeakingBarsIndicator(
 
 @Composable
 private fun ThinkingDotsIndicator(
-    color: androidx.compose.ui.graphics.Color,
+    color: Color,
     progress: Float,
     modifier: Modifier = Modifier,
 ) {

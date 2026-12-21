@@ -1,110 +1,84 @@
 # ARI — Personal AI Assistant
 
-ARI is a native Android personal AI assistant built with **Kotlin** and **Jetpack Compose**, paired with a serverless **TypeScript / Node.js** backend designed for **Vercel Functions**, **Neon PostgreSQL**, and **Drizzle ORM**.
+ARI is a native Android personal AI assistant built with **Kotlin** and **Jetpack Compose**, backed by a **Node.js / TypeScript** serverless API for **Vercel Functions**, **Neon PostgreSQL**, **Cloudflare R2**, **Google Gemini**, and **Groq**.
 
 ---
 
-## Project Overview
+## Key Capabilities
 
-- **Package**: `tech.tushardevx01.ari`
-- **Android UI**: Jetpack Compose (Material 3), dark mode default with cyan / electric-blue accents, plus light & system theme modes
-- **Android Architecture**: MVVM + Clean Architecture (`core/`, `domain/`, `data/`, `ai/`, `voice/`, `device/`, `permissions/`, `presentation/`)
-- **Android SDKs**: `minSdk = 29`, `compileSdk = 37`, `targetSdk = 37`
-- **Build System**: Gradle Kotlin DSL (AGP `9.4.0`, Gradle `9.6.0`, Kotlin `2.2.10`, Compose BOM `2026.09.00`)
-- **Backend Stack**: Node.js, TypeScript, Vercel Functions, Drizzle ORM (`0.45.4`), Neon PostgreSQL (`@neondatabase/serverless`), Zod (`4.6.7`)
-- **Default Models** (env-configurable on the backend, never hardcoded in the APK):
-  - **Gemini**: `gemini-3.6-flash` (`GEMINI_MODEL`)
-  - **Groq**: `openai/gpt-oss-120b` (`GROQ_MODEL`)
+- **Cohesive Light & Dark Visual System**: Luminous frosted Voice Orb sphere, soft sky-blue/deep-navy ambient gradient surfaces, rounded elevated cards, and blue-to-cyan accents across Splash, Home Dashboard, Voice/Chat Assistant, and Settings.
+- **Multi-Provider AI Intelligence**: Server-side routing across Google Gemini (`gemini-3-flash-preview` in production env config; `gemini-3.6-flash` code fallback default) and Groq (`openai/gpt-oss-120b`) with SSE streaming, cancellation propagation, and pre-stream automatic fallback (`Auto` mode default).
+- **Offline Local Commands**: Deterministic on-device commands (`/help`, `/time`, `/date`, `/status`, `/device`, `/clear`) operate with zero network dependency alongside clear offline connectivity detection (`ConnectivityManager`).
+- **Explicit-Permission Voice Interaction**: Tap-triggered `SpeechRecognizer` Speech-to-Text and `TextToSpeech` spoken replies (respecting rate/pitch preferences in Settings). No wake-word detection and no background audio capture.
+- **Private Cloud File Attachments**: Direct Android-to-Cloudflare-R2 presigned transfers (`PUT`/`GET`) backed by SigV4 signed headers, metadata tracking in Neon PostgreSQL, MIME/25 MiB allowlist enforcement, and scheduled cleanup for abandoned pending uploads.
+- **Zero Secrets in APK**: API keys, database URLs, R2 credentials, access codes, and signing secrets stay exclusively on the backend; sessions use short-lived HS256 tokens encrypted on-device via Android Keystore (`AES/GCM/NoPadding`).
 
 ---
 
-## Repository Structure
+## Repository Layout
 
 ```text
 ari/
-├── app/                                  # Native Android application (Kotlin + Compose)
+├── app/                         # Native Android Kotlin + Jetpack Compose app (minSdk 29, targetSdk 37)
 │   └── src/
-│       ├── main/
-│       │   ├── AndroidManifest.xml       # Minimal permissions (INTERNET only)
-│       │   ├── res/xml/                  # HTTPS-only release network_security_config.xml
-│       │   └── java/tech/tushardevx01/ari/
-│       │       ├── core/                 # Manual DI container, theme, typography, icons, brand mark
-│       │       ├── domain/               # Models, repository interfaces, use cases
-│       │       ├── data/                 # Keystore AES-256-GCM session store & bounded local cache
-│       │       ├── ai/                   # Unified AiEngine, router, Gemini/Groq providers, SSE client
-│       │       ├── voice/                # VoiceStateMachine & Phase 2 preview controller
-│       │       ├── device/               # Device & app metadata provider
-│       │       ├── permissions/          # Read-only permission status inspector
-│       │       └── presentation/         # Splash, Assistant (streaming + history), Settings screens
-│       ├── debug/res/xml/                # Loopback HTTP exception for local emulator testing
-│       └── test/                         # JVM unit tests (router, SSE parser, use cases, ViewModel)
-├── backend/                              # Serverless API & AI provider router
-│   ├── api/                              # Vercel Function entrypoints (health, auth, chat, conversations)
-│   ├── drizzle/                          # Generated PostgreSQL SQL migrations & snapshots
-│   ├── src/
-│   │   ├── ai/                           # GeminiProvider, GroqProvider, AiProviderRouter, SSE helpers
-│   │   ├── auth/                         # Access code verification, HS256 tokens, revocation, rate limiter
-│   │   ├── config/                       # Zod-validated environment loader
-│   │   ├── db/                           # Drizzle schema, Neon client, ConversationStore
-│   │   ├── http/                         # Request handlers & runtime wiring
-│   │   └── lib/                          # Secret-redacting structured JSON logger
-│   ├── test/                             # Mocked provider, router, auth, and API integration tests
-│   └── README.md                         # Backend endpoint & deployment reference
-├── gradle/libs.versions.toml
-├── build.gradle.kts
-└── settings.gradle.kts
+│       ├── main/java/tech/tushardevx01/ari/
+│       │   ├── ai/              # OkHttp backend & SSE client, provider router
+│       │   ├── core/            # AppContainer DI, theme, typography, icons, clock, dispatchers
+│       │   ├── data/            # KeystoreSessionStore, R2 transfer client, prefs & bounded cache
+│       │   ├── device/          # ConnectivityMonitor, DeviceInfoProvider
+│       │   ├── domain/          # LocalCommandEngine, use cases, repository contracts, models
+│       │   ├── permissions/     # Runtime & declared permission inspector
+│       │   ├── presentation/    # Splash, Home Dashboard, Assistant (Orb + Chat), Settings
+│       │   └── voice/           # AndroidVoiceController (STT/TTS), PreviewVoiceController
+│       └── test/                # JVM unit tests (35 tests across 9 suites)
+├── backend/                     # Serverless TypeScript API (Vercel Functions)
+│   ├── api/                     # HTTP & Cron entrypoints (health, ready, auth, chat, conversations, files, cron)
+│   ├── drizzle/                 # Additive PostgreSQL migrations (0000, 0001, 0002)
+│   ├── src/                     # AI adapters, auth, rate limiter, Neon repositories, R2 client, metrics, logger
+│   └── test/                    # Automated unit & integration tests (43 tests across 8 suites)
+└── docs/                        # Architecture, deployment, database, storage, security, benchmarks & ops guides
 ```
 
 ---
 
-## Security & Architecture Principles
+## Quick Verification Commands
 
-1. **Zero Secrets in the APK**: `GEMINI_API_KEY`, `GROQ_API_KEY`, `DATABASE_URL`, `ARI_ACCESS_CODE`, and `SESSION_SECRET` live strictly on the backend. `BuildConfig.ARI_BACKEND_URL` holds only a non-secret URL (empty by default).
-2. **Access-Code Session Auth**: The app exchanges a user-entered private access code via `POST /api/auth/session` (validated with SHA-256 + `timingSafeEqual`) for a short-lived HS256-signed Bearer token encrypted on-device with **Android Keystore (`AES/GCM/NoPadding`)**.
-3. **Transport Security**: Release builds enforce HTTPS-only at both the OS (`network_security_config.xml`) and application (`OkHttpAriBackendClient.normalizeUrl`) layers. Debug builds allow loopback HTTP only for `10.0.2.2`, `127.0.0.1`, and `localhost`.
-4. **No Mid-Stream Provider Stitching**: `AiProviderRouter` supports `Auto` mode and automatic fallback on retryable pre-stream failures (`429`, `5xx`, `TIMEOUT`), and never switches providers once a response delta has been streamed.
-5. **Log Redaction**: Backend structured logs automatically redact `authorization`, `accessCode`, `token`, `apiKey`, `prompt`, `content`, and `messages`.
-
----
-
-## Local Development Setup
-
-### 1. Backend
-See [backend/README.md](backend/README.md) for full backend and endpoint details.
-
+### Backend
 ```bash
 cd backend
-cp .env.example .env
-# Edit backend/.env with your local ARI_ACCESS_CODE, SESSION_SECRET, and provider keys
 npm install
 npm run typecheck
+npm run build
 npm test
-npm run dev   # Starts local server on http://127.0.0.1:3001 (uses in-memory store if DATABASE_URL is empty)
 ```
 
-### 2. Android Build & Unit Tests
+### Android
 ```bash
-# Use JDK 21 for Gradle/AGP
-./gradlew testDebugUnitTest assembleDebug
+./gradlew testDebugUnitTest assembleDebug assembleRelease
 ```
-
-### 3. Running in `ARI_Pixel_Emulator`
-On Android 17 (`targetSdk = 37`), route the emulator to the local backend using `adb reverse`:
-
-```bash
-adb reverse tcp:3001 tcp:3001
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
-
-Then in ARI:
-1. Open **Settings → Backend Connection → Backend URL** and enter `http://127.0.0.1:3001`.
-2. Tap **Check Backend Health** to confirm model availability.
-3. Tap **Sign In with Access Code** and enter your `ARI_ACCESS_CODE`.
 
 ---
 
-## Current Phase Status
+## Documentation Index
 
-- **Phase 1–2**: Native Jetpack Compose app scaffold, dark/light theme, Splash, Assistant (voice orb state preview + local text messaging), and Settings — **Complete**.
-- **Phase 3 & 3.1–3.2**: Unified Gemini/Groq provider router, Option A auth, SSE streaming, Neon + Drizzle schema & initial migration, Android networking, Keystore session storage, and security/dependency audit — **Complete** (mocked/unit tests verified locally; not yet deployed).
-- **Phase 4 (Local Integration)**: In progress on branch `phase-3/ai-integration` (voice recognition remains out of scope for this phase).
+- [Architecture Overview](docs/architecture.md)
+- [Environment Variables Reference](docs/environment-variables.md)
+- [Database & Migration Guide (Neon PostgreSQL)](docs/database.md)
+- [Object Storage Guide (Cloudflare R2)](docs/storage.md)
+- [Production Deployment Guide](docs/deployment.md)
+- [Security Audit Summary](docs/security-audit.md)
+- [Performance & Benchmark Report](docs/performance-report.md)
+- [Testing & Verification Report](docs/testing.md)
+- [Production Operations & Runbook](docs/production-operations.md)
+- [Release Notes (v0.1.0)](docs/release-notes.md)
+
+---
+
+## Production Readiness Summary
+
+- **Code, Tests & R8 Release Build**: Complete and verified locally (`43/43` backend tests, `35/35` Android tests, R8 minified unsigned release APK built cleanly, `ARI_Pixel_Emulator` UI verified across Dark/Light/Offline modes).
+- **Pending Cloud Provisioning (Blocked on Credentials / User Approvals)**:
+  1. Applying additive Drizzle migrations `0000`–`0002` to Neon (`neondb`) after explicit approval.
+  2. Creating private Cloudflare R2 bucket and configuring `R2_*` backend environment variables.
+  3. Linking and deploying `backend/` to Vercel and configuring production environment variables.
+  4. Providing a private Android release keystore to produce the final signed release APK.

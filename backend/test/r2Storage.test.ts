@@ -355,5 +355,45 @@ describe("R2 storage foundation", () => {
         }),
       (err: unknown) => err instanceof StorageError && err.code === "INVALID_CHECKSUM",
     );
+
+    // 5. Cryptographic signature pins Content-Type, Content-Length, and checksum (tampering invalidates SigV4).
+    const payloadA = await client.createPresignedUpload({
+      ownerId: "owner-1",
+      filename: "diagram.png",
+      mimeType: "image/png",
+      sizeBytes: 512,
+      sha256Base64: sha256,
+      objectUuid: "66666666-6666-4666-8666-666666666666",
+    });
+    const payloadB = await client.createPresignedUpload({
+      ownerId: "owner-1",
+      filename: "diagram.png",
+      mimeType: "text/plain",
+      sizeBytes: 512,
+      sha256Base64: sha256,
+      objectUuid: "66666666-6666-4666-8666-666666666666",
+    });
+    const sigA = new URL(payloadA.uploadUrl).searchParams.get("X-Amz-Signature");
+    const sigB = new URL(payloadB.uploadUrl).searchParams.get("X-Amz-Signature");
+    assert.ok(sigA && sigB);
+    assert.notEqual(sigA, sigB);
+
+    const badSha = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=";
+    const payloadC = await client.createPresignedUpload({
+      ownerId: "owner-1",
+      filename: "diagram.png",
+      mimeType: "image/png",
+      sizeBytes: 512,
+      sha256Base64: badSha,
+      objectUuid: "66666666-6666-4666-8666-666666666666",
+    });
+    const sigC = new URL(payloadC.uploadUrl).searchParams.get("X-Amz-Signature");
+    assert.notEqual(sigA, sigC);
+
+    // 6. Server-controlled object keys differ cleanly even for colliding filenames across owners.
+    assert.notEqual(
+      buildOwnerObjectKey("owner-1", "77777777-7777-4777-8777-777777777777"),
+      buildOwnerObjectKey("owner-2", "77777777-7777-4777-8777-777777777777"),
+    );
   });
 });
