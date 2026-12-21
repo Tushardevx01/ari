@@ -1,5 +1,10 @@
 package tech.tushardevx01.ari.presentation.assistant
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -43,7 +50,12 @@ import tech.tushardevx01.ari.core.ui.components.AriBrandMark
 import tech.tushardevx01.ari.core.ui.icons.AriIcons
 import tech.tushardevx01.ari.core.ui.theme.AriTheme
 import tech.tushardevx01.ari.domain.model.AssistantState
+import tech.tushardevx01.ari.domain.model.FileValidationRules
+import tech.tushardevx01.ari.domain.model.StoredFile
+import tech.tushardevx01.ari.presentation.assistant.components.AttachmentPreviewStrip
+import tech.tushardevx01.ari.presentation.assistant.components.ConversationAttachmentsSheet
 import tech.tushardevx01.ari.presentation.assistant.components.ConversationHistorySheet
+import tech.tushardevx01.ari.presentation.assistant.components.DeleteAttachmentDialog
 import tech.tushardevx01.ari.presentation.assistant.components.MessageInputBar
 import tech.tushardevx01.ari.presentation.assistant.components.MessageList
 import tech.tushardevx01.ari.presentation.assistant.components.StateIndicatorRow
@@ -63,10 +75,61 @@ fun AssistantScreen(
     onNewConversation: () -> Unit,
     onOpenConversation: (String) -> Unit,
     onDeleteCloudConversation: (String) -> Unit,
+    onAttachmentsSelected: (List<String>) -> Unit = {},
+    onRemovePendingAttachment: (String) -> Unit = {},
+    onClearCompletedAttachments: () -> Unit = {},
+    onUploadPendingAttachments: () -> Unit = {},
+    onRetryAttachmentUpload: (String) -> Unit = {},
+    onCancelAttachmentUpload: (String) -> Unit = {},
+    onDismissAttachmentBannerError: () -> Unit = {},
+    onRefreshAttachments: () -> Unit = {},
+    onDownloadAttachment: (String) -> Unit = {},
+    onDownloadedFileOpened: () -> Unit = {},
+    onViewerUnavailable: (filename: String, mimeType: String) -> Unit = { _, _ -> },
+    onRequestDeleteAttachment: (StoredFile) -> Unit = {},
+    onDismissDeleteAttachment: () -> Unit = {},
+    onConfirmDeleteAttachment: () -> Unit = {},
     onOpenSettings: () -> Unit,
 ) {
     val colors = AriTheme.colors
+    val context = LocalContext.current
     var showHistorySheet by remember { mutableStateOf(false) }
+    var showAttachmentsSheet by remember { mutableStateOf(false) }
+
+    val openDocumentsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            uris.forEach { uri ->
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                }
+            }
+            onAttachmentsSelected(uris.map { it.toString() })
+        }
+    }
+
+    val launchDocumentPicker: () -> Unit = {
+        openDocumentsLauncher.launch(FileValidationRules.DEFAULT_ALLOWED_MIME_TYPES.toTypedArray())
+    }
+
+    LaunchedEffect(uiState.downloadedOpenEvent) {
+        val event = uiState.downloadedOpenEvent ?: return@LaunchedEffect
+        val viewIntent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(Uri.parse(event.contentUri), event.mimeType)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            context.startActivity(viewIntent)
+            onDownloadedFileOpened()
+        } catch (_: ActivityNotFoundException) {
+            onViewerUnavailable(event.filename, event.mimeType)
+        } catch (_: Exception) {
+            onDownloadedFileOpened()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -80,6 +143,11 @@ fun AssistantScreen(
             assistantState = uiState.assistantState,
             modeLabel = uiState.statusBadgeLabel,
             showClear = uiState.hasMessages,
+            hasAttachmentsBadge = uiState.attachmentCount > 0,
+            onOpenAttachments = {
+                onRefreshAttachments()
+                showAttachmentsSheet = true
+            },
             onOpenHistory = {
                 onRefreshHistory()
                 showHistorySheet = true
@@ -115,11 +183,25 @@ fun AssistantScreen(
             }
         }
 
+        AttachmentPreviewStrip(
+            items = uiState.pendingAttachments,
+            bannerError = uiState.attachmentBannerError,
+            uploadableCount = uiState.uploadablePendingCount,
+            onUploadAll = onUploadPendingAttachments,
+            onClearCompleted = onClearCompletedAttachments,
+            onRemove = onRemovePendingAttachment,
+            onRetry = onRetryAttachmentUpload,
+            onCancelUpload = onCancelAttachmentUpload,
+            onDismissBannerError = onDismissAttachmentBannerError,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        )
+
         MessageInputBar(
             text = uiState.inputText,
             canSend = uiState.canSendMessage,
             onTextChanged = onInputTextChanged,
             onSend = onSendMessage,
+            onAttachFiles = launchDocumentPicker,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
         )
     }
@@ -138,6 +220,30 @@ fun AssistantScreen(
             onDeleteConversation = onDeleteCloudConversation,
         )
     }
+
+    if (showAttachmentsSheet) {
+        ConversationAttachmentsSheet(
+            attachments = uiState.conversationAttachments,
+            activeConversationId = uiState.activeConversationId,
+            isSignedIn = uiState.isSignedIn,
+            isLoading = uiState.isAttachmentsLoading,
+            errorMessage = uiState.attachmentsError,
+            onDismiss = { showAttachmentsSheet = false },
+            onAddAttachments = launchDocumentPicker,
+            onRefresh = onRefreshAttachments,
+            onDownload = onDownloadAttachment,
+            onRequestDelete = onRequestDeleteAttachment,
+        )
+    }
+
+    val pendingDelete = uiState.pendingDeleteAttachment
+    if (pendingDelete != null) {
+        DeleteAttachmentDialog(
+            file = pendingDelete,
+            onConfirm = onConfirmDeleteAttachment,
+            onDismiss = onDismissDeleteAttachment,
+        )
+    }
 }
 
 @Composable
@@ -145,6 +251,8 @@ private fun AssistantTopBar(
     assistantState: AssistantState,
     modeLabel: String,
     showClear: Boolean,
+    hasAttachmentsBadge: Boolean,
+    onOpenAttachments: () -> Unit,
     onOpenHistory: () -> Unit,
     onClear: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -181,6 +289,22 @@ private fun AssistantTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            Box(contentAlignment = Alignment.TopEnd) {
+                TopBarIconButton(
+                    icon = AriIcons.Paperclip,
+                    contentDescription = "Conversation attachments",
+                    onClick = onOpenAttachments,
+                )
+                if (hasAttachmentsBadge) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 6.dp, end = 6.dp)
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(colors.accentPrimary),
+                    )
+                }
+            }
             TopBarIconButton(
                 icon = AriIcons.History,
                 contentDescription = "Conversation history",

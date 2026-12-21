@@ -44,6 +44,7 @@ fun MessageInputBar(
     canSend: Boolean,
     onTextChanged: (String) -> Unit,
     onSend: () -> Unit,
+    onAttachFiles: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = AriTheme.colors
@@ -71,10 +72,27 @@ fun MessageInputBar(
             .clip(RoundedCornerShape(28.dp))
             .background(colors.surface)
             .border(width = 1.dp, color = borderColor, shape = RoundedCornerShape(28.dp))
-            .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 8.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(colors.surfaceElevated)
+                .clickable(role = Role.Button, onClick = onAttachFiles)
+                .semantics { contentDescription = "Attach files" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = AriIcons.Paperclip,
+                contentDescription = null,
+                tint = colors.textSecondary,
+                modifier = Modifier.size(17.dp),
+            )
+        }
+
         Box(
             modifier = Modifier
                 .weight(1f)

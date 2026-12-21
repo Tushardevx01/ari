@@ -14,8 +14,10 @@ import tech.tushardevx01.ari.core.time.SystemClock
 import tech.tushardevx01.ari.data.local.InMemoryConversationRepository
 import tech.tushardevx01.ari.data.local.SharedPreferencesRepository
 import tech.tushardevx01.ari.data.local.SharedPrefsConversationCache
+import tech.tushardevx01.ari.data.remote.AndroidAttachmentFileGateway
 import tech.tushardevx01.ari.data.remote.AndroidContentResolverSource
 import tech.tushardevx01.ari.data.remote.AriFileTransferRepository
+import tech.tushardevx01.ari.data.remote.AttachmentFileGateway
 import tech.tushardevx01.ari.data.remote.LocalFileSourceResolver
 import tech.tushardevx01.ari.data.remote.OkHttpR2TransferClient
 import tech.tushardevx01.ari.data.remote.R2TransferClient
@@ -54,6 +56,7 @@ class AppContainer(context: Context) {
     val backendApi: AriBackendApi = OkHttpAriBackendClient()
     val r2TransferClient: R2TransferClient = OkHttpR2TransferClient()
     val localFileSourceResolver: LocalFileSourceResolver = AndroidContentResolverSource(context)
+    val attachmentFileGateway: AttachmentFileGateway = AndroidAttachmentFileGateway(context)
     val fileTransferRepository: FileTransferRepository = AriFileTransferRepository(
         backendApi = backendApi,
         r2TransferClient = r2TransferClient,

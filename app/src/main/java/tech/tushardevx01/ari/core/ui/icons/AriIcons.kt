@@ -402,4 +402,178 @@ object AriIcons {
             }
         }.build()
     }
+
+    val Paperclip: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "AriPaperclip",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 1.8f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(21.44f, 11.05f)
+                lineToRelative(-9.19f, 9.19f)
+                arcToRelative(6f, 6f, 0f, false, true, -8.49f, -8.49f)
+                lineToRelative(9.19f, -9.19f)
+                arcToRelative(4f, 4f, 0f, false, true, 5.66f, 5.66f)
+                lineToRelative(-9.2f, 9.19f)
+                arcToRelative(2f, 2f, 0f, false, true, -2.83f, -2.83f)
+                lineToRelative(8.49f, -8.48f)
+            }
+        }.build()
+    }
+
+    val Close: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "AriClose",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(18f, 6f)
+                lineTo(6f, 18f)
+                moveTo(6f, 6f)
+                lineToRelative(12f, 12f)
+            }
+        }.build()
+    }
+
+    val Download: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "AriDownload",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 1.85f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(12f, 3f)
+                verticalLineToRelative(12f)
+                moveTo(7f, 10f)
+                lineToRelative(5f, 5f)
+                lineToRelative(5f, -5f)
+                moveTo(4f, 19f)
+                horizontalLineToRelative(16f)
+            }
+        }.build()
+    }
+
+    val FileText: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "AriFileText",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 1.75f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(14f, 2f)
+                horizontalLineTo(6f)
+                arcToRelative(2f, 2f, 0f, false, false, -2f, 2f)
+                verticalLineToRelative(16f)
+                arcToRelative(2f, 2f, 0f, false, false, 2f, 2f)
+                horizontalLineToRelative(12f)
+                arcToRelative(2f, 2f, 0f, false, false, 2f, -2f)
+                verticalLineTo(8f)
+                close()
+                moveTo(14f, 2f)
+                verticalLineToRelative(6f)
+                horizontalLineToRelative(6f)
+                moveTo(8f, 13f)
+                horizontalLineToRelative(8f)
+                moveTo(8f, 17f)
+                horizontalLineToRelative(5f)
+            }
+        }.build()
+    }
+
+    val ImageFile: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "AriImageFile",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 1.75f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(5f, 3f)
+                horizontalLineToRelative(14f)
+                arcToRelative(2f, 2f, 0f, false, true, 2f, 2f)
+                verticalLineToRelative(14f)
+                arcToRelative(2f, 2f, 0f, false, true, -2f, 2f)
+                horizontalLineTo(5f)
+                arcToRelative(2f, 2f, 0f, false, true, -2f, -2f)
+                verticalLineTo(5f)
+                arcToRelative(2f, 2f, 0f, false, true, 2f, -2f)
+                close()
+                moveTo(3f, 16f)
+                lineToRelative(5f, -5f)
+                lineToRelative(4f, 4f)
+                lineToRelative(3f, -3f)
+                lineToRelative(6f, 6f)
+            }
+        }.build()
+    }
+
+    val AudioFile: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "AriAudioFile",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 1.75f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(9f, 18f)
+                verticalLineTo(5f)
+                lineToRelative(12f, -2f)
+                verticalLineToRelative(13f)
+                moveTo(6f, 21f)
+                arcToRelative(3f, 3f, 0f, true, false, 0f, -6f)
+                arcToRelative(3f, 3f, 0f, true, false, 0f, 6f)
+                moveTo(18f, 19f)
+                arcToRelative(3f, 3f, 0f, true, false, 0f, -6f)
+                arcToRelative(3f, 3f, 0f, true, false, 0f, 6f)
+            }
+        }.build()
+    }
 }

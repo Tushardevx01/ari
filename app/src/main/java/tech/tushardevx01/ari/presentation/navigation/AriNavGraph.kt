@@ -54,6 +54,10 @@ fun AriNavGraph(
                         syncCloudConversationsUseCase = appContainer.syncCloudConversationsUseCase,
                         sessionStore = appContainer.sessionStore,
                         voiceController = appContainer.voiceController,
+                        fileTransferRepository = appContainer.fileTransferRepository,
+                        localFileResolver = appContainer.localFileSourceResolver,
+                        attachmentFileGateway = appContainer.attachmentFileGateway,
+                        dispatchers = appContainer.dispatchers,
                     )
                 },
             )
@@ -72,6 +76,20 @@ fun AriNavGraph(
                 onNewConversation = viewModel::onStartNewConversation,
                 onOpenConversation = viewModel::onOpenConversation,
                 onDeleteCloudConversation = viewModel::onDeleteCloudConversation,
+                onAttachmentsSelected = viewModel::onAttachmentsSelected,
+                onRemovePendingAttachment = viewModel::onRemovePendingAttachment,
+                onClearCompletedAttachments = viewModel::onClearCompletedAttachments,
+                onUploadPendingAttachments = viewModel::onUploadPendingAttachments,
+                onRetryAttachmentUpload = viewModel::onRetryAttachmentUpload,
+                onCancelAttachmentUpload = viewModel::onCancelAttachmentUpload,
+                onDismissAttachmentBannerError = viewModel::onDismissAttachmentBannerError,
+                onRefreshAttachments = viewModel::refreshConversationAttachments,
+                onDownloadAttachment = viewModel::onDownloadAttachment,
+                onDownloadedFileOpened = viewModel::onDownloadedFileOpened,
+                onViewerUnavailable = viewModel::onViewerUnavailable,
+                onRequestDeleteAttachment = viewModel::onRequestDeleteAttachment,
+                onDismissDeleteAttachment = viewModel::onDismissDeleteAttachment,
+                onConfirmDeleteAttachment = viewModel::onConfirmDeleteAttachment,
                 onOpenSettings = {
                     navController.navigate(AriDestination.SETTINGS) {
                         launchSingleTop = true
