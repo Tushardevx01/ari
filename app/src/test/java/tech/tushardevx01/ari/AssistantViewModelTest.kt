@@ -18,6 +18,9 @@ import org.junit.Test
 import tech.tushardevx01.ari.ai.AriBackendApi
 import tech.tushardevx01.ari.ai.AiStreamEvent
 import tech.tushardevx01.ari.ai.BackendCapabilities
+import tech.tushardevx01.ari.ai.PresignUploadRequest
+import tech.tushardevx01.ari.ai.PresignUploadResponse
+import tech.tushardevx01.ari.ai.PresignedDownloadResponse
 import tech.tushardevx01.ari.ai.UnconfiguredAiEngine
 import tech.tushardevx01.ari.core.result.AriResult
 import tech.tushardevx01.ari.core.time.Clock
@@ -28,6 +31,7 @@ import tech.tushardevx01.ari.domain.model.AiProviderOption
 import tech.tushardevx01.ari.domain.model.AssistantState
 import tech.tushardevx01.ari.domain.model.ConversationMessage
 import tech.tushardevx01.ari.domain.model.ConversationSummary
+import tech.tushardevx01.ari.domain.model.StoredFile
 import tech.tushardevx01.ari.domain.model.UserPreferences
 import tech.tushardevx01.ari.domain.usecase.ClearConversationUseCase
 import tech.tushardevx01.ari.domain.usecase.ObserveConversationUseCase
@@ -138,5 +142,35 @@ class AssistantViewModelTest {
 
         override suspend fun deleteAllConversations(baseUrl: String, token: String): AriResult<Int> =
             AriResult.Success(0)
+
+        override suspend fun presignUpload(
+            baseUrl: String,
+            token: String,
+            request: PresignUploadRequest,
+        ): AriResult<PresignUploadResponse> = AriResult.Failure("unused")
+
+        override suspend fun completeUpload(
+            baseUrl: String,
+            token: String,
+            fileId: String,
+        ): AriResult<StoredFile> = AriResult.Failure("unused")
+
+        override suspend fun getDownloadUrl(
+            baseUrl: String,
+            token: String,
+            fileId: String,
+        ): AriResult<PresignedDownloadResponse> = AriResult.Failure("unused")
+
+        override suspend fun listFiles(
+            baseUrl: String,
+            token: String,
+            conversationId: String?,
+        ): AriResult<List<StoredFile>> = AriResult.Success(emptyList())
+
+        override suspend fun deleteFile(
+            baseUrl: String,
+            token: String,
+            fileId: String,
+        ): AriResult<Boolean> = AriResult.Success(true)
     }
 }

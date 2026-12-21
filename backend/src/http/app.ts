@@ -15,13 +15,23 @@ import {
 import { getPublicCapabilities, type BackendConfig } from "../config/env.js";
 import type { ConversationStore, StoredAttemptOutcome } from "../db/repository.js";
 import { defaultLogger, type Logger } from "../lib/logger.js";
+import {
+  InMemoryFileMetadataStore,
+  type FileMetadataStore,
+} from "../storage/fileRepository.js";
+import { FileServiceError, FileStorageService } from "../storage/fileService.js";
+import { createR2ClientFromConfig } from "../storage/r2Client.js";
+import { StorageError, type ObjectStorageClient } from "../storage/types.js";
 
 export interface AriHttpDependencies {
   config: BackendConfig;
   router: AiProviderRouter;
   getStore: () => ConversationStore;
+  getFileStore?: () => FileMetadataStore;
+  storage?: ObjectStorageClient;
   rateLimiter: SlidingWindowRateLimiter;
   authRateLimiter: SlidingWindowRateLimiter;
+  storageRateLimiter?: SlidingWindowRateLimiter;
   revocations: SessionRevocationStore;
   logger?: Logger;
   now?: () => number;
@@ -40,6 +50,14 @@ const chatRequestSchema = z.object({
 });
 
 const uuidSchema = z.string().uuid();
+
+const presignUploadRequestSchema = z.object({
+  filename: z.string().trim().min(1).max(255),
+  mimeType: z.string().trim().min(1).max(128),
+  sizeBytes: z.number().finite(),
+  sha256Base64: z.string().trim().min(1).max(128).optional().nullable(),
+  conversationId: z.string().uuid().optional().nullable(),
+});
 
 const MAX_BODY_BYTES = 128 * 1_024;
 
@@ -175,6 +193,55 @@ function enforceRateLimit(
 export function createAriHandlers(deps: AriHttpDependencies) {
   const logger = deps.logger ?? defaultLogger;
   const now = deps.now ?? Date.now;
+  const storage = deps.storage ?? createR2ClientFromConfig(deps.config);
+  let fallbackFileStore: InMemoryFileMetadataStore | null = null;
+  const resolveFileStore = (): FileMetadataStore => {
+    if (deps.getFileStore) {
+      return deps.getFileStore();
+    }
+    fallbackFileStore ??= new InMemoryFileMetadataStore(now);
+    return fallbackFileStore;
+  };
+  const storageRateLimiter =
+    deps.storageRateLimiter ??
+    new SlidingWindowRateLimiter(
+      deps.config.rateLimitWindowMs,
+      deps.config.storageRateLimitMaxRequests,
+      now,
+    );
+  const fileService = new FileStorageService(deps.config, storage, now);
+
+  function resolveDatabases(res: ServerResponse): {
+    store: ConversationStore;
+    fileStore: FileMetadataStore;
+  } | null {
+    try {
+      return {
+        store: deps.getStore(),
+        fileStore: resolveFileStore(),
+      };
+    } catch {
+      sendJson(res, 503, {
+        error: {
+          code: "DATABASE_NOT_CONFIGURED",
+          message: "Persistent conversation database is not configured.",
+        },
+      });
+      return null;
+    }
+  }
+
+  function handleFileError(res: ServerResponse, err: unknown): void {
+    if (err instanceof StorageError || err instanceof FileServiceError) {
+      sendJson(res, err.statusCode, {
+        error: { code: err.code, message: err.message },
+      });
+      return;
+    }
+    sendJson(res, 500, {
+      error: { code: "INTERNAL_ERROR", message: "File storage operation failed." },
+    });
+  }
 
   async function handleHealth(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (req.method !== "GET") {
@@ -577,7 +644,16 @@ export function createAriHandlers(deps: AriHttpDependencies) {
     }
 
     if (req.method === "DELETE") {
-      const deletedCount = await store.deleteAllConversations(claims.sub);
+      const dbs = resolveDatabases(res);
+      if (!dbs) return;
+      const attachedFiles = await dbs.fileStore.listAttachedFiles(claims.sub);
+      await fileService.cleanupConversationFiles({
+        ownerId: claims.sub,
+        files: attachedFiles,
+        fileStore: dbs.fileStore,
+        logger,
+      });
+      const deletedCount = await dbs.store.deleteAllConversations(claims.sub);
       logger.info("conversations.deleted_all", { deletedCount });
       sendJson(res, 200, { deletedCount });
       return;
@@ -633,7 +709,23 @@ export function createAriHandlers(deps: AriHttpDependencies) {
     }
 
     if (req.method === "DELETE") {
-      const deleted = await store.deleteConversation(claims.sub, parsedId.data);
+      const dbs = resolveDatabases(res);
+      if (!dbs) return;
+      const existing = await dbs.store.getConversation(claims.sub, parsedId.data);
+      if (!existing) {
+        sendJson(res, 404, {
+          error: { code: "CONVERSATION_NOT_FOUND", message: "Conversation not found." },
+        });
+        return;
+      }
+      const attachedFiles = await dbs.fileStore.listConversationFiles(claims.sub, parsedId.data);
+      await fileService.cleanupConversationFiles({
+        ownerId: claims.sub,
+        files: attachedFiles,
+        fileStore: dbs.fileStore,
+        logger,
+      });
+      const deleted = await dbs.store.deleteConversation(claims.sub, parsedId.data);
       if (!deleted) {
         sendJson(res, 404, {
           error: { code: "CONVERSATION_NOT_FOUND", message: "Conversation not found." },
@@ -648,6 +740,242 @@ export function createAriHandlers(deps: AriHttpDependencies) {
     sendJson(res, 405, { error: { code: "METHOD_NOT_ALLOWED", message: "Use GET or DELETE." } });
   }
 
+  async function handlePresignUpload(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (req.method !== "POST") {
+      sendJson(res, 405, { error: { code: "METHOD_NOT_ALLOWED", message: "Use POST." } });
+      return;
+    }
+
+    const claims = authenticateRequest(req, res, deps);
+    if (!claims) return;
+
+    if (!enforceRateLimit(res, storageRateLimiter, `storage:${claims.sub}:${claims.sid}`)) {
+      return;
+    }
+
+    let rawBody: unknown;
+    try {
+      rawBody = await readJsonBody(req);
+    } catch (err) {
+      if (err instanceof AiProviderError && err.statusCode === 413) {
+        sendJson(res, 413, { error: { code: "PAYLOAD_TOO_LARGE", message: err.message } });
+        return;
+      }
+      sendJson(res, 400, {
+        error: { code: "INVALID_REQUEST", message: "Request body must be valid JSON." },
+      });
+      return;
+    }
+
+    const parsed = presignUploadRequestSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      sendJson(res, 400, {
+        error: { code: "INVALID_REQUEST", message: "Invalid file upload presign payload." },
+      });
+      return;
+    }
+
+    const dbs = resolveDatabases(res);
+    if (!dbs) return;
+
+    try {
+      const result = await fileService.presignUpload({
+        ownerId: claims.sub,
+        filename: parsed.data.filename,
+        mimeType: parsed.data.mimeType,
+        sizeBytes: parsed.data.sizeBytes,
+        sha256Base64: parsed.data.sha256Base64 ?? undefined,
+        conversationId: parsed.data.conversationId ?? null,
+        fileStore: dbs.fileStore,
+        conversationStore: dbs.store,
+      });
+      logger.info("storage.upload.presigned", {
+        fileId: result.file.id,
+        mimeType: result.file.mimeType,
+        sizeBytes: result.file.sizeBytes,
+      });
+      sendJson(res, 201, result);
+    } catch (err) {
+      logger.warn("storage.upload.presign_failed", {
+        code: err instanceof StorageError || err instanceof FileServiceError ? err.code : "INTERNAL_ERROR",
+      });
+      handleFileError(res, err);
+    }
+  }
+
+  async function handleCompleteUpload(
+    req: IncomingMessage,
+    res: ServerResponse,
+    fileId: string,
+  ): Promise<void> {
+    if (req.method !== "POST") {
+      sendJson(res, 405, { error: { code: "METHOD_NOT_ALLOWED", message: "Use POST." } });
+      return;
+    }
+
+    const claims = authenticateRequest(req, res, deps);
+    if (!claims) return;
+
+    if (!enforceRateLimit(res, storageRateLimiter, `storage:${claims.sub}:${claims.sid}`)) {
+      return;
+    }
+
+    const parsedId = uuidSchema.safeParse(fileId);
+    if (!parsedId.success) {
+      sendJson(res, 400, {
+        error: { code: "INVALID_REQUEST", message: "Invalid file ID." },
+      });
+      return;
+    }
+
+    const dbs = resolveDatabases(res);
+    if (!dbs) return;
+
+    try {
+      const file = await fileService.completeUpload({
+        ownerId: claims.sub,
+        fileId: parsedId.data,
+        fileStore: dbs.fileStore,
+      });
+      logger.info("storage.upload.completed", {
+        fileId: file.id,
+        mimeType: file.mimeType,
+        sizeBytes: file.sizeBytes,
+      });
+      sendJson(res, 200, { file });
+    } catch (err) {
+      logger.warn("storage.upload.complete_failed", {
+        fileId: parsedId.data,
+        code: err instanceof StorageError || err instanceof FileServiceError ? err.code : "INTERNAL_ERROR",
+      });
+      handleFileError(res, err);
+    }
+  }
+
+  async function handleDownloadFileUrl(
+    req: IncomingMessage,
+    res: ServerResponse,
+    fileId: string,
+  ): Promise<void> {
+    if (req.method !== "GET") {
+      sendJson(res, 405, { error: { code: "METHOD_NOT_ALLOWED", message: "Use GET." } });
+      return;
+    }
+
+    const claims = authenticateRequest(req, res, deps);
+    if (!claims) return;
+
+    if (!enforceRateLimit(res, storageRateLimiter, `storage:${claims.sub}:${claims.sid}`)) {
+      return;
+    }
+
+    const parsedId = uuidSchema.safeParse(fileId);
+    if (!parsedId.success) {
+      sendJson(res, 400, {
+        error: { code: "INVALID_REQUEST", message: "Invalid file ID." },
+      });
+      return;
+    }
+
+    const dbs = resolveDatabases(res);
+    if (!dbs) return;
+
+    try {
+      const download = await fileService.getDownloadUrl({
+        ownerId: claims.sub,
+        fileId: parsedId.data,
+        fileStore: dbs.fileStore,
+      });
+      logger.info("storage.download.presigned", { fileId: download.fileId });
+      sendJson(res, 200, download);
+    } catch (err) {
+      handleFileError(res, err);
+    }
+  }
+
+  async function handleFilesCollection(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (req.method !== "GET") {
+      sendJson(res, 405, { error: { code: "METHOD_NOT_ALLOWED", message: "Use GET." } });
+      return;
+    }
+
+    const claims = authenticateRequest(req, res, deps);
+    if (!claims) return;
+
+    if (!enforceRateLimit(res, storageRateLimiter, `storage:${claims.sub}:${claims.sid}`)) {
+      return;
+    }
+
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    const conversationIdParam = url.searchParams.get("conversationId");
+    let conversationId: string | null = null;
+    if (conversationIdParam && conversationIdParam.trim().length > 0) {
+      const parsedConv = uuidSchema.safeParse(conversationIdParam.trim());
+      if (!parsedConv.success) {
+        sendJson(res, 400, {
+          error: { code: "INVALID_REQUEST", message: "Invalid conversationId filter." },
+        });
+        return;
+      }
+      conversationId = parsedConv.data;
+    }
+
+    const dbs = resolveDatabases(res);
+    if (!dbs) return;
+
+    const files = await fileService.listFiles({
+      ownerId: claims.sub,
+      conversationId,
+      fileStore: dbs.fileStore,
+    });
+    sendJson(res, 200, { files });
+  }
+
+  async function handleFileItem(
+    req: IncomingMessage,
+    res: ServerResponse,
+    fileId: string,
+  ): Promise<void> {
+    if (req.method !== "DELETE") {
+      sendJson(res, 405, { error: { code: "METHOD_NOT_ALLOWED", message: "Use DELETE." } });
+      return;
+    }
+
+    const claims = authenticateRequest(req, res, deps);
+    if (!claims) return;
+
+    if (!enforceRateLimit(res, storageRateLimiter, `storage:${claims.sub}:${claims.sid}`)) {
+      return;
+    }
+
+    const parsedId = uuidSchema.safeParse(fileId);
+    if (!parsedId.success) {
+      sendJson(res, 400, {
+        error: { code: "INVALID_REQUEST", message: "Invalid file ID." },
+      });
+      return;
+    }
+
+    const dbs = resolveDatabases(res);
+    if (!dbs) return;
+
+    try {
+      const result = await fileService.deleteFile({
+        ownerId: claims.sub,
+        fileId: parsedId.data,
+        fileStore: dbs.fileStore,
+      });
+      logger.info("storage.file.deleted", { fileId: result.id });
+      sendJson(res, 200, result);
+    } catch (err) {
+      logger.warn("storage.file.delete_failed", {
+        fileId: parsedId.data,
+        code: err instanceof StorageError || err instanceof FileServiceError ? err.code : "INTERNAL_ERROR",
+      });
+      handleFileError(res, err);
+    }
+  }
+
   return {
     handleHealth,
     handleCreateSession,
@@ -655,5 +983,10 @@ export function createAriHandlers(deps: AriHttpDependencies) {
     handleChat,
     handleConversationsCollection,
     handleConversationItem,
+    handlePresignUpload,
+    handleCompleteUpload,
+    handleDownloadFileUrl,
+    handleFilesCollection,
+    handleFileItem,
   };
 }

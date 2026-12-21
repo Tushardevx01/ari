@@ -26,8 +26,10 @@ import tech.tushardevx01.ari.core.result.AriResult
 import tech.tushardevx01.ari.data.security.StoredSession
 import tech.tushardevx01.ari.domain.model.ConversationMessage
 import tech.tushardevx01.ari.domain.model.ConversationSummary
+import tech.tushardevx01.ari.domain.model.FileUploadStatus
 import tech.tushardevx01.ari.domain.model.MessageAuthor
 import tech.tushardevx01.ari.domain.model.MessageDeliveryState
+import tech.tushardevx01.ari.domain.model.StoredFile
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.time.Instant
@@ -50,10 +52,42 @@ interface AriBackendApi {
     ): AriResult<Pair<ConversationSummary, List<ConversationMessage>>>
     suspend fun deleteConversation(baseUrl: String, token: String, conversationId: String): AriResult<Boolean>
     suspend fun deleteAllConversations(baseUrl: String, token: String): AriResult<Int>
+
+    suspend fun presignUpload(
+        baseUrl: String,
+        token: String,
+        request: PresignUploadRequest,
+    ): AriResult<PresignUploadResponse>
+
+    suspend fun completeUpload(
+        baseUrl: String,
+        token: String,
+        fileId: String,
+    ): AriResult<StoredFile>
+
+    suspend fun getDownloadUrl(
+        baseUrl: String,
+        token: String,
+        fileId: String,
+    ): AriResult<PresignedDownloadResponse>
+
+    suspend fun listFiles(
+        baseUrl: String,
+        token: String,
+        conversationId: String? = null,
+    ): AriResult<List<StoredFile>>
+
+    suspend fun deleteFile(
+        baseUrl: String,
+        token: String,
+        fileId: String,
+    ): AriResult<Boolean>
 }
 
 class OkHttpAriBackendClient(
     private val httpClient: OkHttpClient = defaultClient(),
+    private val allowDebugHttp: Boolean = BuildConfig.DEBUG,
+    private val allowInsecureStorageUrlForTests: Boolean = false,
 ) : AriBackendApi {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -61,7 +95,7 @@ class OkHttpAriBackendClient(
 
     override suspend fun checkHealth(baseUrl: String): AriResult<BackendCapabilities> =
         withContext(Dispatchers.IO) {
-            val endpoint = normalizeUrl(baseUrl) ?: return@withContext AriResult.Failure(
+            val endpoint = normalizeUrl(baseUrl, allowDebugHttp) ?: return@withContext AriResult.Failure(
                 "Enter a valid HTTPS backend URL in Settings.",
             )
             val request = Request.Builder().url("$endpoint/api/health").get().build()
@@ -73,12 +107,14 @@ class OkHttpAriBackendClient(
                     }
                     val obj = json.parseToJsonElement(body).jsonObject
                     val providers = obj["providers"]?.jsonObject
+                    val storage = obj["storage"]?.jsonObject
                     val defaults = obj["defaults"]?.jsonObject
                     AriResult.Success(
                         BackendCapabilities(
                             status = obj["status"]?.jsonPrimitive?.contentOrNull ?: "unknown",
                             geminiAvailable = providers?.get("gemini")?.jsonPrimitive?.booleanOrNull ?: false,
                             groqAvailable = providers?.get("groq")?.jsonPrimitive?.booleanOrNull ?: false,
+                            r2Available = storage?.get("r2")?.jsonPrimitive?.booleanOrNull ?: false,
                             databaseAvailable = obj["database"]?.jsonPrimitive?.booleanOrNull ?: false,
                             authConfigured = obj["authConfigured"]?.jsonPrimitive?.booleanOrNull ?: false,
                             geminiModel = defaults?.get("geminiModel")?.jsonPrimitive?.contentOrNull.orEmpty(),
@@ -93,7 +129,7 @@ class OkHttpAriBackendClient(
 
     override suspend fun createSession(baseUrl: String, accessCode: String): AriResult<StoredSession> =
         withContext(Dispatchers.IO) {
-            val endpoint = normalizeUrl(baseUrl) ?: return@withContext AriResult.Failure(
+            val endpoint = normalizeUrl(baseUrl, allowDebugHttp) ?: return@withContext AriResult.Failure(
                 "Enter a valid HTTPS backend URL first.",
             )
             val payload = buildJsonObject {
@@ -126,7 +162,7 @@ class OkHttpAriBackendClient(
 
     override suspend fun logout(baseUrl: String, token: String): AriResult<Unit> =
         withContext(Dispatchers.IO) {
-            val endpoint = normalizeUrl(baseUrl) ?: return@withContext AriResult.Success(Unit)
+            val endpoint = normalizeUrl(baseUrl, allowDebugHttp) ?: return@withContext AriResult.Success(Unit)
             val request = Request.Builder()
                 .url("$endpoint/api/auth/logout")
                 .header("Authorization", "Bearer $token")
@@ -147,7 +183,7 @@ class OkHttpAriBackendClient(
         token: String,
         request: AiChatRequest,
     ): Flow<AiStreamEvent> = callbackFlow {
-        val endpoint = normalizeUrl(baseUrl)
+        val endpoint = normalizeUrl(baseUrl, allowDebugHttp)
         if (endpoint == null) {
             trySend(
                 AiStreamEvent.NotConfigured(
@@ -268,7 +304,7 @@ class OkHttpAriBackendClient(
         baseUrl: String,
         token: String,
     ): AriResult<List<ConversationSummary>> = withContext(Dispatchers.IO) {
-        val endpoint = normalizeUrl(baseUrl) ?: return@withContext AriResult.Failure(
+        val endpoint = normalizeUrl(baseUrl, allowDebugHttp) ?: return@withContext AriResult.Failure(
             "Backend URL not configured.",
         )
         val request = Request.Builder()
@@ -310,7 +346,7 @@ class OkHttpAriBackendClient(
         token: String,
         conversationId: String,
     ): AriResult<Pair<ConversationSummary, List<ConversationMessage>>> = withContext(Dispatchers.IO) {
-        val endpoint = normalizeUrl(baseUrl) ?: return@withContext AriResult.Failure(
+        val endpoint = normalizeUrl(baseUrl, allowDebugHttp) ?: return@withContext AriResult.Failure(
             "Backend URL not configured.",
         )
         if (!uuidRegex.matches(conversationId)) {
@@ -381,7 +417,7 @@ class OkHttpAriBackendClient(
         token: String,
         conversationId: String,
     ): AriResult<Boolean> = withContext(Dispatchers.IO) {
-        val endpoint = normalizeUrl(baseUrl) ?: return@withContext AriResult.Failure(
+        val endpoint = normalizeUrl(baseUrl, allowDebugHttp) ?: return@withContext AriResult.Failure(
             "Backend URL not configured.",
         )
         if (!uuidRegex.matches(conversationId)) {
@@ -412,7 +448,7 @@ class OkHttpAriBackendClient(
         baseUrl: String,
         token: String,
     ): AriResult<Int> = withContext(Dispatchers.IO) {
-        val endpoint = normalizeUrl(baseUrl) ?: return@withContext AriResult.Failure(
+        val endpoint = normalizeUrl(baseUrl, allowDebugHttp) ?: return@withContext AriResult.Failure(
             "Backend URL not configured.",
         )
         val request = Request.Builder()
@@ -435,6 +471,301 @@ class OkHttpAriBackendClient(
             }
         }.getOrElse { err ->
             AriResult.Failure(friendlyNetworkMessage(err), err)
+        }
+    }
+
+    override suspend fun presignUpload(
+        baseUrl: String,
+        token: String,
+        request: PresignUploadRequest,
+    ): AriResult<PresignUploadResponse> = withContext(Dispatchers.IO) {
+        val endpoint = normalizeUrl(baseUrl, allowDebugHttp) ?: return@withContext AriResult.Failure(
+            "Enter a valid HTTPS backend URL in Settings.",
+        )
+        val payload = buildJsonObject {
+            put("filename", JsonPrimitive(request.filename))
+            put("mimeType", JsonPrimitive(request.mimeType))
+            put("sizeBytes", JsonPrimitive(request.sizeBytes))
+            request.sha256Base64?.let { put("sha256Base64", JsonPrimitive(it)) }
+            request.conversationId?.let { put("conversationId", JsonPrimitive(it)) }
+        }.toString()
+
+        val httpRequest = Request.Builder()
+            .url("$endpoint/api/files/presign-upload")
+            .header("Authorization", "Bearer $token")
+            .post(payload.toRequestBody(jsonMediaType))
+            .build()
+
+        runCatching {
+            httpClient.newCall(httpRequest).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    return@withContext AriResult.Failure(
+                        mapFileHttpError(
+                            status = response.code,
+                            retryAfterHeader = response.header("Retry-After"),
+                            body = body,
+                            fallbackAction = "Failed to prepare file upload",
+                        ),
+                    )
+                }
+                val root = json.parseToJsonElement(body).jsonObject
+                val fileObj = root["file"]?.jsonObject
+                    ?: return@withContext AriResult.Failure("Missing file metadata in presign response.")
+                val uploadObj = root["upload"]?.jsonObject
+                    ?: return@withContext AriResult.Failure("Missing upload instructions in presign response.")
+                val storedFile = parseStoredFile(fileObj)
+                    ?: return@withContext AriResult.Failure("Malformed file metadata in presign response.")
+                val rawUrl = uploadObj["url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val validUrl = normalizePresignedStorageUrl(rawUrl, allowInsecureStorageUrlForTests)
+                    ?: return@withContext AriResult.Failure("Backend returned a non-HTTPS upload URL.")
+                val headersObj = uploadObj["requiredHeaders"]?.jsonObject
+                val requiredHeaders = headersObj?.entries?.mapNotNull { (k, v) ->
+                    v.jsonPrimitive.contentOrNull?.let { k to it }
+                }?.toMap().orEmpty()
+
+                AriResult.Success(
+                    PresignUploadResponse(
+                        file = storedFile,
+                        upload = PresignedUploadInstruction(
+                            url = validUrl,
+                            method = uploadObj["method"]?.jsonPrimitive?.contentOrNull ?: "PUT",
+                            expiresAtIso = uploadObj["expiresAt"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                            expiresInSeconds = uploadObj["expiresInSeconds"]?.jsonPrimitive?.intOrNull ?: 0,
+                            requiredHeaders = requiredHeaders,
+                        ),
+                    ),
+                )
+            }
+        }.getOrElse { err ->
+            AriResult.Failure(friendlyNetworkMessage(err), err)
+        }
+    }
+
+    override suspend fun completeUpload(
+        baseUrl: String,
+        token: String,
+        fileId: String,
+    ): AriResult<StoredFile> = withContext(Dispatchers.IO) {
+        val endpoint = normalizeUrl(baseUrl, allowDebugHttp) ?: return@withContext AriResult.Failure(
+            "Backend URL not configured.",
+        )
+        if (!uuidRegex.matches(fileId)) {
+            return@withContext AriResult.Failure("Invalid file ID.")
+        }
+        val httpRequest = Request.Builder()
+            .url("$endpoint/api/files/$fileId/complete")
+            .header("Authorization", "Bearer $token")
+            .post("{}".toRequestBody(jsonMediaType))
+            .build()
+
+        runCatching {
+            httpClient.newCall(httpRequest).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    return@withContext AriResult.Failure(
+                        mapFileHttpError(
+                            status = response.code,
+                            retryAfterHeader = response.header("Retry-After"),
+                            body = body,
+                            fallbackAction = "Failed to verify uploaded file",
+                        ),
+                    )
+                }
+                val root = json.parseToJsonElement(body).jsonObject
+                val fileObj = root["file"]?.jsonObject
+                    ?: return@withContext AriResult.Failure("Missing file metadata in completion response.")
+                val file = parseStoredFile(fileObj)
+                    ?: return@withContext AriResult.Failure("Malformed file metadata in completion response.")
+                AriResult.Success(file)
+            }
+        }.getOrElse { err ->
+            AriResult.Failure(friendlyNetworkMessage(err), err)
+        }
+    }
+
+    override suspend fun getDownloadUrl(
+        baseUrl: String,
+        token: String,
+        fileId: String,
+    ): AriResult<PresignedDownloadResponse> = withContext(Dispatchers.IO) {
+        val endpoint = normalizeUrl(baseUrl, allowDebugHttp) ?: return@withContext AriResult.Failure(
+            "Backend URL not configured.",
+        )
+        if (!uuidRegex.matches(fileId)) {
+            return@withContext AriResult.Failure("Invalid file ID.")
+        }
+        val httpRequest = Request.Builder()
+            .url("$endpoint/api/files/$fileId/download-url")
+            .header("Authorization", "Bearer $token")
+            .get()
+            .build()
+
+        runCatching {
+            httpClient.newCall(httpRequest).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    return@withContext AriResult.Failure(
+                        mapFileHttpError(
+                            status = response.code,
+                            retryAfterHeader = response.header("Retry-After"),
+                            body = body,
+                            fallbackAction = "Failed to obtain file download URL",
+                        ),
+                    )
+                }
+                val obj = json.parseToJsonElement(body).jsonObject
+                val rawUrl = obj["downloadUrl"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val validUrl = normalizePresignedStorageUrl(rawUrl, allowInsecureStorageUrlForTests)
+                    ?: return@withContext AriResult.Failure("Backend returned a non-HTTPS download URL.")
+
+                AriResult.Success(
+                    PresignedDownloadResponse(
+                        fileId = obj["fileId"]?.jsonPrimitive?.contentOrNull ?: fileId,
+                        filename = obj["filename"]?.jsonPrimitive?.contentOrNull ?: "attachment",
+                        mimeType = obj["mimeType"]?.jsonPrimitive?.contentOrNull ?: "application/octet-stream",
+                        sizeBytes = obj["sizeBytes"]?.jsonPrimitive?.longOrNull ?: 0L,
+                        downloadUrl = validUrl,
+                        expiresAtIso = obj["expiresAt"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        expiresInSeconds = obj["expiresInSeconds"]?.jsonPrimitive?.intOrNull ?: 0,
+                    ),
+                )
+            }
+        }.getOrElse { err ->
+            AriResult.Failure(friendlyNetworkMessage(err), err)
+        }
+    }
+
+    override suspend fun listFiles(
+        baseUrl: String,
+        token: String,
+        conversationId: String?,
+    ): AriResult<List<StoredFile>> = withContext(Dispatchers.IO) {
+        val endpoint = normalizeUrl(baseUrl, allowDebugHttp) ?: return@withContext AriResult.Failure(
+            "Backend URL not configured.",
+        )
+        val url = if (conversationId != null) {
+            if (!uuidRegex.matches(conversationId)) {
+                return@withContext AriResult.Failure("Invalid conversation ID.")
+            }
+            "$endpoint/api/files?conversationId=$conversationId"
+        } else {
+            "$endpoint/api/files"
+        }
+
+        val httpRequest = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $token")
+            .get()
+            .build()
+
+        runCatching {
+            httpClient.newCall(httpRequest).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    return@withContext AriResult.Failure(
+                        mapFileHttpError(
+                            status = response.code,
+                            retryAfterHeader = response.header("Retry-After"),
+                            body = body,
+                            fallbackAction = "Failed to list files",
+                        ),
+                    )
+                }
+                val root = json.parseToJsonElement(body).jsonObject
+                val items = root["files"]?.jsonArray.orEmpty().mapNotNull { el ->
+                    parseStoredFile(el.jsonObject)
+                }
+                AriResult.Success(items)
+            }
+        }.getOrElse { err ->
+            AriResult.Failure(friendlyNetworkMessage(err), err)
+        }
+    }
+
+    override suspend fun deleteFile(
+        baseUrl: String,
+        token: String,
+        fileId: String,
+    ): AriResult<Boolean> = withContext(Dispatchers.IO) {
+        val endpoint = normalizeUrl(baseUrl, allowDebugHttp) ?: return@withContext AriResult.Failure(
+            "Backend URL not configured.",
+        )
+        if (!uuidRegex.matches(fileId)) {
+            return@withContext AriResult.Failure("Invalid file ID.")
+        }
+        val httpRequest = Request.Builder()
+            .url("$endpoint/api/files/$fileId")
+            .header("Authorization", "Bearer $token")
+            .delete()
+            .build()
+
+        runCatching {
+            httpClient.newCall(httpRequest).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    return@withContext AriResult.Failure(
+                        mapFileHttpError(
+                            status = response.code,
+                            retryAfterHeader = response.header("Retry-After"),
+                            body = body,
+                            fallbackAction = "Failed to delete file",
+                        ),
+                    )
+                }
+                AriResult.Success(true)
+            }
+        }.getOrElse { err ->
+            AriResult.Failure(friendlyNetworkMessage(err), err)
+        }
+    }
+
+    private fun parseStoredFile(obj: kotlinx.serialization.json.JsonObject): StoredFile? {
+        val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return null
+        val filename = obj["filename"]?.jsonPrimitive?.contentOrNull ?: return null
+        val mimeType = obj["mimeType"]?.jsonPrimitive?.contentOrNull ?: return null
+        val sizeBytes = obj["sizeBytes"]?.jsonPrimitive?.longOrNull ?: return null
+        val status = FileUploadStatus.fromApiValue(obj["status"]?.jsonPrimitive?.contentOrNull)
+        return StoredFile(
+            id = id,
+            conversationId = obj["conversationId"]?.jsonPrimitive?.contentOrNull,
+            messageId = obj["messageId"]?.jsonPrimitive?.contentOrNull,
+            filename = filename,
+            mimeType = mimeType,
+            sizeBytes = sizeBytes,
+            etag = obj["etag"]?.jsonPrimitive?.contentOrNull,
+            status = status,
+            uploadedAtIso = obj["uploadedAt"]?.jsonPrimitive?.contentOrNull,
+            createdAtIso = obj["createdAt"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+        )
+    }
+
+    private fun mapFileHttpError(
+        status: Int,
+        retryAfterHeader: String?,
+        body: String,
+        fallbackAction: String,
+    ): String {
+        val baseFailure = mapHttpFailure(status, retryAfterHeader, body)
+        val backendMessage = extractErrorMessage(body)
+        return when (status) {
+            401, 403 -> baseFailure.message
+            404 -> backendMessage ?: "File or conversation was not found."
+            409 -> backendMessage ?: "File is not ready or was already deleted."
+            410 -> backendMessage ?: "Upload URL or file has expired."
+            413 -> backendMessage ?: "File exceeds maximum allowed upload size."
+            415 -> backendMessage ?: "File type is not permitted."
+            422 -> backendMessage ?: "Uploaded file failed verification."
+            429 -> {
+                val waitSec = retryAfterHeader?.trim()?.toLongOrNull()
+                if (waitSec != null) {
+                    "Too many storage requests. Please retry in $waitSec seconds."
+                } else {
+                    baseFailure.message
+                }
+            }
+            503 -> backendMessage ?: "Cloudflare R2 file storage is not configured or unavailable."
+            else -> backendMessage ?: "$fallbackAction (HTTP $status)."
         }
     }
 
@@ -506,6 +837,20 @@ class OkHttpAriBackendClient(
             return when {
                 trimmed.startsWith("https://") -> trimmed
                 allowDebugHttp && trimmed.startsWith("http://") -> trimmed
+                else -> null
+            }
+        }
+
+        fun normalizePresignedStorageUrl(
+            raw: String,
+            allowInsecureForTests: Boolean = false,
+        ): String? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return null
+            return when {
+                trimmed.startsWith("https://") -> trimmed
+                allowInsecureForTests &&
+                    (trimmed.startsWith("http://127.0.0.1") || trimmed.startsWith("http://localhost")) -> trimmed
                 else -> null
             }
         }

@@ -1,4 +1,12 @@
 import { z } from "zod";
+import {
+  DEFAULT_ALLOWED_MIME_TYPES,
+  DEFAULT_MAX_FILE_SIZE_BYTES,
+  MAX_DOWNLOAD_PRESIGN_TTL_SECONDS,
+  MAX_UPLOAD_PRESIGN_TTL_SECONDS,
+  MIN_PRESIGN_TTL_SECONDS,
+  normalizeMimeAllowlist,
+} from "../storage/types.js";
 
 const providerOrderSchema = z
   .string()
@@ -43,6 +51,52 @@ const envSchema = z.object({
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(60_000),
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().min(1).max(1_000).default(30),
   AUTH_RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().min(1).max(100).default(8),
+  STORAGE_RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().min(1).max(500).default(20),
+
+  R2_ACCOUNT_ID: z.string().trim().optional().default(""),
+  R2_ACCESS_KEY_ID: z.string().trim().optional().default(""),
+  R2_SECRET_ACCESS_KEY: z.string().trim().optional().default(""),
+  R2_BUCKET_NAME: z.string().trim().optional().default(""),
+  R2_ENDPOINT: z
+    .string()
+    .trim()
+    .optional()
+    .default("")
+    .refine(
+      (value) => {
+        if (!value) return true;
+        try {
+          const url = new URL(value);
+          return url.protocol === "https:" || url.protocol === "http:";
+        } catch {
+          return false;
+        }
+      },
+      { message: "R2_ENDPOINT must be a valid HTTP(S) URL." },
+    ),
+  R2_UPLOAD_PRESIGN_TTL_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(MIN_PRESIGN_TTL_SECONDS)
+    .max(MAX_UPLOAD_PRESIGN_TTL_SECONDS)
+    .default(300),
+  R2_DOWNLOAD_PRESIGN_TTL_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(MIN_PRESIGN_TTL_SECONDS)
+    .max(MAX_DOWNLOAD_PRESIGN_TTL_SECONDS)
+    .default(120),
+  R2_MAX_FILE_SIZE_BYTES: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(524_288_000)
+    .default(DEFAULT_MAX_FILE_SIZE_BYTES),
+  R2_ALLOWED_MIME_TYPES: z
+    .string()
+    .optional()
+    .default(DEFAULT_ALLOWED_MIME_TYPES.join(","))
+    .transform((raw) => normalizeMimeAllowlist(raw)),
 });
 
 export interface BackendConfig {
@@ -64,6 +118,16 @@ export interface BackendConfig {
   rateLimitWindowMs: number;
   rateLimitMaxRequests: number;
   authRateLimitMaxRequests: number;
+  storageRateLimitMaxRequests: number;
+  r2AccountId: string;
+  r2AccessKeyId: string;
+  r2SecretAccessKey: string;
+  r2BucketName: string;
+  r2Endpoint: string;
+  r2UploadPresignTtlSeconds: number;
+  r2DownloadPresignTtlSeconds: number;
+  r2MaxFileSizeBytes: number;
+  r2AllowedMimeTypes: ReadonlyArray<string>;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): BackendConfig {
@@ -87,6 +151,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BackendConfig 
     rateLimitWindowMs: parsed.RATE_LIMIT_WINDOW_MS,
     rateLimitMaxRequests: parsed.RATE_LIMIT_MAX_REQUESTS,
     authRateLimitMaxRequests: parsed.AUTH_RATE_LIMIT_MAX_REQUESTS,
+    storageRateLimitMaxRequests: parsed.STORAGE_RATE_LIMIT_MAX_REQUESTS,
+    r2AccountId: parsed.R2_ACCOUNT_ID,
+    r2AccessKeyId: parsed.R2_ACCESS_KEY_ID,
+    r2SecretAccessKey: parsed.R2_SECRET_ACCESS_KEY,
+    r2BucketName: parsed.R2_BUCKET_NAME,
+    r2Endpoint: parsed.R2_ENDPOINT
+      ? parsed.R2_ENDPOINT.replace(/\/+$/, "")
+      : parsed.R2_ACCOUNT_ID
+        ? `https://${parsed.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`
+        : "",
+    r2UploadPresignTtlSeconds: parsed.R2_UPLOAD_PRESIGN_TTL_SECONDS,
+    r2DownloadPresignTtlSeconds: parsed.R2_DOWNLOAD_PRESIGN_TTL_SECONDS,
+    r2MaxFileSizeBytes: parsed.R2_MAX_FILE_SIZE_BYTES,
+    r2AllowedMimeTypes: parsed.R2_ALLOWED_MIME_TYPES,
   };
 }
 
@@ -95,6 +173,9 @@ export interface PublicCapabilities {
   providers: {
     gemini: boolean;
     groq: boolean;
+  };
+  storage: {
+    r2: boolean;
   };
   database: boolean;
   authConfigured: boolean;
@@ -114,6 +195,14 @@ export function getPublicCapabilities(config: BackendConfig): PublicCapabilities
     providers: {
       gemini: config.geminiApiKey.length > 0,
       groq: config.groqApiKey.length > 0,
+    },
+    storage: {
+      r2:
+        config.r2AccountId.length > 0 &&
+        config.r2AccessKeyId.length > 0 &&
+        config.r2SecretAccessKey.length > 0 &&
+        config.r2BucketName.length > 0 &&
+        config.r2Endpoint.length > 0,
     },
     database: config.databaseUrl.length > 0,
     authConfigured: config.accessCode.length > 0 && config.sessionSecret.length >= 16,

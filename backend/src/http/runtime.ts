@@ -10,6 +10,12 @@ import {
   InMemoryConversationStore,
   type ConversationStore,
 } from "../db/repository.js";
+import {
+  DrizzleFileMetadataStore,
+  InMemoryFileMetadataStore,
+  type FileMetadataStore,
+} from "../storage/fileRepository.js";
+import { createR2ClientFromConfig } from "../storage/r2Client.js";
 import { createAriHandlers } from "./app.js";
 
 export interface RuntimeHandlerOptions {
@@ -39,6 +45,7 @@ export function getAriHandlers(
   });
 
   const router = new AiProviderRouter([gemini, groq], config.defaultProviderOrder);
+  const storage = createR2ClientFromConfig(config);
   const revocations = new SessionRevocationStore();
   const rateLimiter = new SlidingWindowRateLimiter(
     config.rateLimitWindowMs,
@@ -47,6 +54,10 @@ export function getAriHandlers(
   const authRateLimiter = new SlidingWindowRateLimiter(
     config.rateLimitWindowMs,
     config.authRateLimitMaxRequests,
+  );
+  const storageRateLimiter = new SlidingWindowRateLimiter(
+    config.rateLimitWindowMs,
+    config.storageRateLimitMaxRequests,
   );
 
   let fallbackStore: InMemoryConversationStore | null = null;
@@ -61,12 +72,27 @@ export function getAriHandlers(
     return new DrizzleConversationStore(getDb(config.databaseUrl));
   };
 
+  let fallbackFileStore: InMemoryFileMetadataStore | null = null;
+  const getFileStore = (): FileMetadataStore => {
+    if (config.databaseUrl.length > 0) {
+      return new DrizzleFileMetadataStore(getDb(config.databaseUrl));
+    }
+    if (allowFallback) {
+      fallbackFileStore ??= new InMemoryFileMetadataStore();
+      return fallbackFileStore;
+    }
+    return new DrizzleFileMetadataStore(getDb(config.databaseUrl));
+  };
+
   const handlers = createAriHandlers({
     config,
     router,
     getStore,
+    getFileStore,
+    storage,
     rateLimiter,
     authRateLimiter,
+    storageRateLimiter,
     revocations,
   });
 

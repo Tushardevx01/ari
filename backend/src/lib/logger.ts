@@ -13,10 +13,32 @@ const REDACTED_KEYS = new Set([
   "password",
   "secret",
   "x-goog-api-key",
+  "r2_access_key_id",
+  "r2_secret_access_key",
+  "accesskeyid",
+  "secretaccesskey",
+  "sessiontoken",
+  "uploadurl",
+  "downloadurl",
+  "presignedurl",
+  "signedurl",
+  "x-amz-signature",
+  "x-amz-credential",
+  "x-amz-security-token",
 ]);
+
+const PRESIGNED_PARAM_REGEX =
+  /([?&](?:X-Amz-Signature|X-Amz-Credential|X-Amz-Security-Token)=)[^&\s"']+/gi;
+
+function sanitizeStringForLog(text: string): string {
+  return text.replace(PRESIGNED_PARAM_REGEX, "$1[REDACTED]");
+}
 
 export function sanitizeForLog(value: unknown): unknown {
   if (value === null || value === undefined) return value;
+  if (typeof value === "string") {
+    return sanitizeStringForLog(value);
+  }
   if (Array.isArray(value)) {
     return `[array:${value.length}]`;
   }

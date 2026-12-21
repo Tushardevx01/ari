@@ -23,6 +23,23 @@ const server = createServer(async (req, res) => {
     } else if (path.startsWith("/api/conversations/")) {
       const id = path.slice("/api/conversations/".length);
       await handlers.handleConversationItem(req, res, id);
+    } else if (path === "/api/files/presign-upload") {
+      await handlers.handlePresignUpload(req, res);
+    } else if (path === "/api/files") {
+      await handlers.handleFilesCollection(req, res);
+    } else if (path.startsWith("/api/files/")) {
+      const segments = path.split("/").filter(Boolean);
+      if (segments.length === 3) {
+        await handlers.handleFileItem(req, res, segments[2]);
+      } else if (segments.length === 4 && segments[3] === "complete") {
+        await handlers.handleCompleteUpload(req, res, segments[2]);
+      } else if (segments.length === 4 && segments[3] === "download-url") {
+        await handlers.handleDownloadFileUrl(req, res, segments[2]);
+      } else {
+        res.statusCode = 404;
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.end(JSON.stringify({ error: { code: "NOT_FOUND", message: "Route not found." } }));
+      }
     } else {
       res.statusCode = 404;
       res.setHeader("Content-Type", "application/json; charset=utf-8");

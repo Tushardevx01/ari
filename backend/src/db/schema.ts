@@ -13,6 +13,13 @@ export const attemptOutcomeEnum = pgEnum("attempt_outcome", [
   "cancelled",
   "error",
 ]);
+export const fileUploadStatusEnum = pgEnum("file_upload_status", [
+  "pending",
+  "ready",
+  "failed",
+  "deleted",
+  "pending_delete",
+]);
 
 export const conversations = pgTable(
   "conversations",
@@ -71,6 +78,44 @@ export const providerAttempts = pgTable(
   ],
 );
 
+export const fileObjects = pgTable(
+  "file_objects",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    ownerId: text("owner_id").notNull(),
+    conversationId: uuid("conversation_id").references(() => conversations.id, {
+      onDelete: "set null",
+    }),
+    messageId: uuid("message_id").references(() => messages.id, {
+      onDelete: "set null",
+    }),
+    objectKey: text("object_key").notNull().unique(),
+    originalFilename: text("original_filename").notNull(),
+    mimeType: text("mime_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    sha256Base64: text("sha256_base64"),
+    etag: text("etag"),
+    status: fileUploadStatusEnum("status").notNull().default("pending"),
+    uploadExpiresAt: timestamp("upload_expires_at", { withTimezone: true }).notNull(),
+    uploadedAt: timestamp("uploaded_at", { withTimezone: true }),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("file_objects_owner_created_idx").on(table.ownerId, table.createdAt),
+    index("file_objects_owner_status_created_idx").on(
+      table.ownerId,
+      table.status,
+      table.createdAt,
+    ),
+    index("file_objects_conversation_idx").on(table.conversationId),
+    index("file_objects_message_idx").on(table.messageId),
+    index("file_objects_status_expires_idx").on(table.status, table.uploadExpiresAt),
+  ],
+);
+
 export type ConversationRow = typeof conversations.$inferSelect;
 export type MessageRow = typeof messages.$inferSelect;
 export type ProviderAttemptRow = typeof providerAttempts.$inferSelect;
+export type FileObjectRow = typeof fileObjects.$inferSelect;

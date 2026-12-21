@@ -1,6 +1,7 @@
 package tech.tushardevx01.ari.ai
 
 import tech.tushardevx01.ari.domain.model.AiProviderOption
+import tech.tushardevx01.ari.domain.model.StoredFile
 
 enum class AiFailureCode {
     NOT_CONFIGURED,
@@ -72,8 +73,40 @@ data class BackendCapabilities(
     val status: String,
     val geminiAvailable: Boolean,
     val groqAvailable: Boolean,
+    val r2Available: Boolean = false,
     val databaseAvailable: Boolean,
     val authConfigured: Boolean,
     val geminiModel: String,
     val groqModel: String,
+)
+
+data class PresignUploadRequest(
+    val filename: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val sha256Base64: String? = null,
+    val conversationId: String? = null,
+)
+
+data class PresignedUploadInstruction(
+    val url: String,
+    val method: String,
+    val expiresAtIso: String,
+    val expiresInSeconds: Int,
+    val requiredHeaders: Map<String, String>,
+)
+
+data class PresignUploadResponse(
+    val file: StoredFile,
+    val upload: PresignedUploadInstruction,
+)
+
+data class PresignedDownloadResponse(
+    val fileId: String,
+    val filename: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val downloadUrl: String,
+    val expiresAtIso: String,
+    val expiresInSeconds: Int,
 )
