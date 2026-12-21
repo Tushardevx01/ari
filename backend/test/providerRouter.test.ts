@@ -326,4 +326,113 @@ describe("AiProviderRouter", () => {
     );
     assert.equal(groqCalled, false);
   });
+
+  it("routes directly to Gemini when Groq is unavailable in auto mode", async () => {
+    const gemini = createFakeProvider({
+      id: "gemini",
+      model: "gemini-3.6-flash",
+      configured: true,
+      async *behavior() {
+        yield { type: "delta", text: "From Gemini" };
+        yield { type: "done", finishReason: "STOP" };
+      },
+    });
+    const groq = createFakeProvider({
+      id: "groq",
+      model: "openai/gpt-oss-120b",
+      configured: false,
+      async *behavior() {
+        throw new Error("Should not run");
+      },
+    });
+
+    const router = new AiProviderRouter([gemini, groq], ["gemini", "groq"]);
+    const events = await collect(
+      router.stream(
+        sampleRequest,
+        { requestedProvider: "auto", fallbackEnabled: true },
+        new AbortController().signal,
+      ),
+    );
+    const done = events.find((e) => e.type === "done");
+    assert.ok(done && done.type === "done");
+    assert.equal(done.provider, "gemini");
+    assert.equal(events.some((e) => e.type === "fallback"), false);
+  });
+
+  it("falls back on HTTP 5xx, timeout, and network errors before first token", async () => {
+    for (const code of ["UPSTREAM_UNAVAILABLE", "TIMEOUT", "NETWORK"] as const) {
+      const gemini = createFakeProvider({
+        id: "gemini",
+        model: "gemini-3.6-flash",
+        async *behavior() {
+          throw new AiProviderError({
+            code,
+            provider: "gemini",
+            statusCode: code === "UPSTREAM_UNAVAILABLE" ? 503 : null,
+            retryable: true,
+            message: `Simulated ${code}`,
+          });
+        },
+      });
+      const groq = createFakeProvider({
+        id: "groq",
+        model: "openai/gpt-oss-120b",
+        async *behavior() {
+          yield { type: "delta", text: `Recovered:${code}` };
+          yield { type: "done", finishReason: "stop" };
+        },
+      });
+
+      const router = new AiProviderRouter([gemini, groq], ["gemini", "groq"]);
+      const events = await collect(
+        router.stream(
+          sampleRequest,
+          { requestedProvider: "auto", fallbackEnabled: true },
+          new AbortController().signal,
+        ),
+      );
+      const fallback = events.find((e) => e.type === "fallback");
+      assert.ok(fallback && fallback.type === "fallback");
+      assert.equal(fallback.reason, code);
+      assert.equal(
+        events.filter((e) => e.type === "delta").map((e) => e.text).join(""),
+        `Recovered:${code}`,
+      );
+    }
+  });
+
+  it("honors manual groq selection even when gemini is primary in auto order", async () => {
+    let geminiCalled = false;
+    const gemini = createFakeProvider({
+      id: "gemini",
+      model: "gemini-3.6-flash",
+      async *behavior() {
+        geminiCalled = true;
+        yield { type: "delta", text: "Gemini" };
+      },
+    });
+    const groq = createFakeProvider({
+      id: "groq",
+      model: "openai/gpt-oss-120b",
+      async *behavior() {
+        yield { type: "delta", text: "Manual Groq" };
+        yield { type: "done", finishReason: "stop" };
+      },
+    });
+
+    const router = new AiProviderRouter([gemini, groq], ["gemini", "groq"]);
+    const events = await collect(
+      router.stream(
+        sampleRequest,
+        { requestedProvider: "groq", fallbackEnabled: true },
+        new AbortController().signal,
+      ),
+    );
+    assert.equal(geminiCalled, false);
+    const done = events.find((e) => e.type === "done");
+    assert.ok(done && done.type === "done");
+    assert.equal(done.provider, "groq");
+    assert.equal(done.model, "openai/gpt-oss-120b");
+  });
 });

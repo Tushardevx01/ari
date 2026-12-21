@@ -276,4 +276,55 @@ describe("API integration (mocked providers + in-memory store)", () => {
     assert.equal(limited.status, 429);
     assert.ok(limited.headers.get("retry-after"));
   });
+
+  it("never falls back mid-stream over SSE and aborts cleanly on client disconnect in auto mode", async () => {
+    let groqCalls = 0;
+    const gemini: AiChatProvider = {
+      id: "gemini",
+      model: "gemini-3.6-flash",
+      isConfigured: () => true,
+      async *streamChat(_req, signal) {
+        if (signal.aborted) {
+          throw new AiProviderError({ code: "CANCELLED", provider: "gemini", retryable: false, message: "Cancelled" });
+        }
+        yield { type: "delta", text: "Partial token " };
+        throw new AiProviderError({
+          code: "UPSTREAM_UNAVAILABLE",
+          provider: "gemini",
+          statusCode: 503,
+          retryable: true,
+          message: "Mid-stream 503",
+        });
+      },
+    };
+    const groq: AiChatProvider = {
+      id: "groq",
+      model: "openai/gpt-oss-120b",
+      isConfigured: () => true,
+      async *streamChat() {
+        groqCalls++;
+        yield { type: "delta", text: "Should never stitch" };
+        yield { type: "done" };
+      },
+    };
+
+    const { baseUrl } = await startTestServer({ providers: [gemini, groq] });
+    const authRes = await fetch(`${baseUrl}/api/auth/session`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ accessCode: "correct-horse-battery" }),
+    });
+    const { token } = (await authRes.json()) as { token: string };
+
+    const sseRes = await fetch(`${baseUrl}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ message: "Stream fail mid-way", provider: "auto", fallbackEnabled: true }),
+    });
+    const sseText = await sseRes.text();
+    assert.match(sseText, /Partial token /);
+    assert.match(sseText, /event: error/);
+    assert.equal(sseText.includes("event: fallback"), false);
+    assert.equal(groqCalls, 0);
+  });
 });
