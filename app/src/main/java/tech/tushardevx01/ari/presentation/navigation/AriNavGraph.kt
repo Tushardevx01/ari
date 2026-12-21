@@ -15,6 +15,7 @@ import tech.tushardevx01.ari.core.AppContainer
 import tech.tushardevx01.ari.core.di.singleViewModelFactory
 import tech.tushardevx01.ari.presentation.assistant.AssistantScreen
 import tech.tushardevx01.ari.presentation.assistant.AssistantViewModel
+import tech.tushardevx01.ari.presentation.home.HomeScreen
 import tech.tushardevx01.ari.presentation.settings.SettingsScreen
 import tech.tushardevx01.ari.presentation.settings.SettingsViewModel
 import tech.tushardevx01.ari.presentation.splash.SplashScreen
@@ -25,6 +26,43 @@ fun AriNavGraph(
 ) {
     val navController = rememberNavController()
 
+    // Single shared ViewModel preserves active chat, streaming, history, and attachments across Home <-> Assistant.
+    val assistantViewModel: AssistantViewModel = viewModel(
+        factory = singleViewModelFactory {
+            AssistantViewModel(
+                observeConversationUseCase = appContainer.observeConversationUseCase,
+                observePreferencesUseCase = appContainer.observePreferencesUseCase,
+                conversationRepository = appContainer.conversationRepository,
+                sendUserMessageUseCase = appContainer.sendUserMessageUseCase,
+                clearConversationUseCase = appContainer.clearConversationUseCase,
+                syncCloudConversationsUseCase = appContainer.syncCloudConversationsUseCase,
+                sessionStore = appContainer.sessionStore,
+                voiceController = appContainer.voiceController,
+                fileTransferRepository = appContainer.fileTransferRepository,
+                localFileResolver = appContainer.localFileSourceResolver,
+                attachmentFileGateway = appContainer.attachmentFileGateway,
+                dispatchers = appContainer.dispatchers,
+            )
+        },
+    )
+    val assistantUiState by assistantViewModel.uiState.collectAsStateWithLifecycle()
+
+    val navigateToAssistant: () -> Unit = {
+        if (navController.currentDestination?.route != AriDestination.ASSISTANT) {
+            navController.navigate(AriDestination.ASSISTANT) {
+                launchSingleTop = true
+            }
+        }
+    }
+
+    val navigateToSettings: () -> Unit = {
+        if (navController.currentDestination?.route != AriDestination.SETTINGS) {
+            navController.navigate(AriDestination.SETTINGS) {
+                launchSingleTop = true
+            }
+        }
+    }
+
     NavHost(
         navController = navController,
         startDestination = AriDestination.SPLASH,
@@ -34,7 +72,7 @@ fun AriNavGraph(
         composable(AriDestination.SPLASH) {
             SplashScreen(
                 onFinished = {
-                    navController.navigate(AriDestination.ASSISTANT) {
+                    navController.navigate(AriDestination.HOME) {
                         popUpTo(AriDestination.SPLASH) { inclusive = true }
                         launchSingleTop = true
                     }
@@ -42,59 +80,88 @@ fun AriNavGraph(
             )
         }
 
-        composable(AriDestination.ASSISTANT) {
-            val viewModel: AssistantViewModel = viewModel(
-                factory = singleViewModelFactory {
-                    AssistantViewModel(
-                        observeConversationUseCase = appContainer.observeConversationUseCase,
-                        observePreferencesUseCase = appContainer.observePreferencesUseCase,
-                        conversationRepository = appContainer.conversationRepository,
-                        sendUserMessageUseCase = appContainer.sendUserMessageUseCase,
-                        clearConversationUseCase = appContainer.clearConversationUseCase,
-                        syncCloudConversationsUseCase = appContainer.syncCloudConversationsUseCase,
-                        sessionStore = appContainer.sessionStore,
-                        voiceController = appContainer.voiceController,
-                        fileTransferRepository = appContainer.fileTransferRepository,
-                        localFileResolver = appContainer.localFileSourceResolver,
-                        attachmentFileGateway = appContainer.attachmentFileGateway,
-                        dispatchers = appContainer.dispatchers,
-                    )
-                },
-            )
-            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-
-            AssistantScreen(
-                uiState = uiState,
-                onInputTextChanged = viewModel::onInputTextChanged,
-                onSendMessage = viewModel::onSendMessage,
-                onStopGeneration = viewModel::onStopGeneration,
-                onRetryMessage = viewModel::onRetryMessage,
-                onVoiceButtonTapped = viewModel::onVoiceButtonTapped,
-                onStateSelected = viewModel::onStateSelected,
-                onClearLocalSession = viewModel::onClearLocalSession,
-                onRefreshHistory = viewModel::refreshCloudConversations,
-                onNewConversation = viewModel::onStartNewConversation,
-                onOpenConversation = viewModel::onOpenConversation,
-                onDeleteCloudConversation = viewModel::onDeleteCloudConversation,
-                onAttachmentsSelected = viewModel::onAttachmentsSelected,
-                onRemovePendingAttachment = viewModel::onRemovePendingAttachment,
-                onClearCompletedAttachments = viewModel::onClearCompletedAttachments,
-                onUploadPendingAttachments = viewModel::onUploadPendingAttachments,
-                onRetryAttachmentUpload = viewModel::onRetryAttachmentUpload,
-                onCancelAttachmentUpload = viewModel::onCancelAttachmentUpload,
-                onDismissAttachmentBannerError = viewModel::onDismissAttachmentBannerError,
-                onRefreshAttachments = viewModel::refreshConversationAttachments,
-                onDownloadAttachment = viewModel::onDownloadAttachment,
-                onDownloadedFileOpened = viewModel::onDownloadedFileOpened,
-                onViewerUnavailable = viewModel::onViewerUnavailable,
-                onRequestDeleteAttachment = viewModel::onRequestDeleteAttachment,
-                onDismissDeleteAttachment = viewModel::onDismissDeleteAttachment,
-                onConfirmDeleteAttachment = viewModel::onConfirmDeleteAttachment,
-                onOpenSettings = {
-                    navController.navigate(AriDestination.SETTINGS) {
-                        launchSingleTop = true
+        composable(AriDestination.HOME) {
+            HomeScreen(
+                uiState = assistantUiState,
+                onOpenChat = navigateToAssistant,
+                onStartNewChat = {
+                    if (navController.currentDestination?.route == AriDestination.HOME) {
+                        assistantViewModel.onStartNewConversation()
+                        navigateToAssistant()
                     }
                 },
+                onOpenConversation = { conversationId ->
+                    if (navController.currentDestination?.route == AriDestination.HOME) {
+                        assistantViewModel.onOpenConversation(conversationId)
+                        navigateToAssistant()
+                    }
+                },
+                onDeleteCloudConversation = assistantViewModel::onDeleteCloudConversation,
+                onRefreshHistory = assistantViewModel::refreshCloudConversations,
+                onVoiceButtonTapped = assistantViewModel::onVoiceButtonTapped,
+                onStateSelected = assistantViewModel::onStateSelected,
+                onRefreshAttachments = assistantViewModel::refreshConversationAttachments,
+                onAttachmentsSelected = assistantViewModel::onAttachmentsSelected,
+                onRemovePendingAttachment = assistantViewModel::onRemovePendingAttachment,
+                onClearCompletedAttachments = assistantViewModel::onClearCompletedAttachments,
+                onUploadPendingAttachments = assistantViewModel::onUploadPendingAttachments,
+                onRetryAttachmentUpload = assistantViewModel::onRetryAttachmentUpload,
+                onCancelAttachmentUpload = assistantViewModel::onCancelAttachmentUpload,
+                onDismissAttachmentBannerError = assistantViewModel::onDismissAttachmentBannerError,
+                onDownloadAttachment = assistantViewModel::onDownloadAttachment,
+                onDownloadedFileOpened = assistantViewModel::onDownloadedFileOpened,
+                onViewerUnavailable = assistantViewModel::onViewerUnavailable,
+                onRequestDeleteAttachment = assistantViewModel::onRequestDeleteAttachment,
+                onDismissDeleteAttachment = assistantViewModel::onDismissDeleteAttachment,
+                onConfirmDeleteAttachment = assistantViewModel::onConfirmDeleteAttachment,
+                onOpenSettings = navigateToSettings,
+            )
+        }
+
+        composable(
+            route = AriDestination.ASSISTANT,
+            enterTransition = {
+                slideIntoContainer(
+                    towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                    animationSpec = tween(260),
+                ) + fadeIn(animationSpec = tween(220))
+            },
+            popExitTransition = {
+                slideOutOfContainer(
+                    towards = AnimatedContentTransitionScope.SlideDirection.End,
+                    animationSpec = tween(220),
+                ) + fadeOut(animationSpec = tween(180))
+            },
+        ) {
+            AssistantScreen(
+                uiState = assistantUiState,
+                onInputTextChanged = assistantViewModel::onInputTextChanged,
+                onSendMessage = assistantViewModel::onSendMessage,
+                onStopGeneration = assistantViewModel::onStopGeneration,
+                onRetryMessage = assistantViewModel::onRetryMessage,
+                onVoiceButtonTapped = assistantViewModel::onVoiceButtonTapped,
+                onStateSelected = assistantViewModel::onStateSelected,
+                onClearLocalSession = assistantViewModel::onClearLocalSession,
+                onRefreshHistory = assistantViewModel::refreshCloudConversations,
+                onNewConversation = assistantViewModel::onStartNewConversation,
+                onOpenConversation = assistantViewModel::onOpenConversation,
+                onDeleteCloudConversation = assistantViewModel::onDeleteCloudConversation,
+                onAttachmentsSelected = assistantViewModel::onAttachmentsSelected,
+                onRemovePendingAttachment = assistantViewModel::onRemovePendingAttachment,
+                onClearCompletedAttachments = assistantViewModel::onClearCompletedAttachments,
+                onUploadPendingAttachments = assistantViewModel::onUploadPendingAttachments,
+                onRetryAttachmentUpload = assistantViewModel::onRetryAttachmentUpload,
+                onCancelAttachmentUpload = assistantViewModel::onCancelAttachmentUpload,
+                onDismissAttachmentBannerError = assistantViewModel::onDismissAttachmentBannerError,
+                onRefreshAttachments = assistantViewModel::refreshConversationAttachments,
+                onDownloadAttachment = assistantViewModel::onDownloadAttachment,
+                onDownloadedFileOpened = assistantViewModel::onDownloadedFileOpened,
+                onViewerUnavailable = assistantViewModel::onViewerUnavailable,
+                onRequestDeleteAttachment = assistantViewModel::onRequestDeleteAttachment,
+                onDismissDeleteAttachment = assistantViewModel::onDismissDeleteAttachment,
+                onConfirmDeleteAttachment = assistantViewModel::onConfirmDeleteAttachment,
+                onBack = { navController.popBackStack() },
+                onOpenSettings = navigateToSettings,
             )
         }
 

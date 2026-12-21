@@ -249,4 +249,111 @@ describe("R2 storage foundation", () => {
     assert.match(errorDetail, /X-Amz-Credential=\[REDACTED\]/);
     assert.match(errorDetail, /X-Amz-Security-Token=\[REDACTED\]/);
   });
+
+  it("uses real AWS SDK v3 presigner to enforce Content-Type, Content-Length, and optional SHA-256 without CRC32 injection", async () => {
+    const client = new R2ObjectStorageClient({
+      accountId: "00000000000000000000000000000000",
+      accessKeyId: "test-access-key",
+      secretAccessKey: "test-secret-key",
+      bucketName: "ari-private-bucket",
+      uploadPresignTtlSeconds: 300,
+      downloadPresignTtlSeconds: 120,
+    });
+
+    // 1. Presigned PUT without SHA-256: no empty-body CRC32 injection, signs content-length & content-type.
+    const putNoSha = await client.createPresignedUpload({
+      ownerId: "owner-1",
+      filename: "notes.txt",
+      mimeType: "text/plain",
+      sizeBytes: 256,
+      objectUuid: "44444444-4444-4444-8444-444444444444",
+    });
+    const noShaUrl = new URL(putNoSha.uploadUrl);
+    assert.equal(noShaUrl.protocol, "https:");
+    assert.equal(
+      noShaUrl.host,
+      "ari-private-bucket.00000000000000000000000000000000.r2.cloudflarestorage.com",
+    );
+    assert.equal(noShaUrl.searchParams.get("X-Amz-Algorithm"), "AWS4-HMAC-SHA256");
+    assert.equal(noShaUrl.searchParams.get("X-Amz-Expires"), "300");
+    assert.ok(noShaUrl.searchParams.get("X-Amz-Signature"));
+    assert.equal(noShaUrl.searchParams.get("x-amz-checksum-crc32"), null);
+    assert.equal(noShaUrl.searchParams.get("x-amz-sdk-checksum-algorithm"), null);
+
+    const noShaSignedHeaders = (noShaUrl.searchParams.get("X-Amz-SignedHeaders") ?? "").split(";");
+    assert.ok(noShaSignedHeaders.includes("content-type"));
+    assert.ok(noShaSignedHeaders.includes("content-length"));
+    assert.ok(noShaSignedHeaders.includes("host"));
+    assert.equal(noShaSignedHeaders.includes("x-amz-checksum-sha256"), false);
+    assert.deepEqual(putNoSha.requiredHeaders, {
+      "Content-Type": "text/plain",
+      "Content-Length": "256",
+    });
+
+    // 2. Presigned PUT with SHA-256: signs x-amz-checksum-sha256 as a required header (not hoisted away).
+    const sha256 = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+    const putWithSha = await client.createPresignedUpload({
+      ownerId: "owner-1",
+      filename: "spec.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: 4_096,
+      sha256Base64: sha256,
+      objectUuid: "55555555-5555-4555-8555-555555555555",
+    });
+    const shaUrl = new URL(putWithSha.uploadUrl);
+    assert.equal(shaUrl.searchParams.get("x-amz-checksum-crc32"), null);
+    assert.equal(shaUrl.searchParams.get("x-amz-sdk-checksum-algorithm"), null);
+    assert.equal(shaUrl.searchParams.get("x-amz-checksum-sha256"), null);
+
+    const shaSignedHeaders = (shaUrl.searchParams.get("X-Amz-SignedHeaders") ?? "").split(";");
+    assert.ok(shaSignedHeaders.includes("content-type"));
+    assert.ok(shaSignedHeaders.includes("content-length"));
+    assert.ok(shaSignedHeaders.includes("x-amz-checksum-sha256"));
+    assert.ok(shaSignedHeaders.includes("host"));
+    assert.deepEqual(putWithSha.requiredHeaders, {
+      "Content-Type": "application/pdf",
+      "Content-Length": "4096",
+      "x-amz-checksum-sha256": sha256,
+    });
+
+    // 3. Presigned GET remains short-lived and enforces attachment disposition.
+    const getRes = await client.createPresignedDownload({
+      objectKey: putWithSha.objectKey,
+      filename: "spec.pdf",
+      mimeType: "application/pdf",
+    });
+    const getUrl = new URL(getRes.downloadUrl);
+    assert.equal(getUrl.protocol, "https:");
+    assert.equal(getUrl.searchParams.get("X-Amz-Expires"), "120");
+    assert.equal(
+      getUrl.searchParams.get("response-content-disposition"),
+      'attachment; filename="spec.pdf"',
+    );
+    assert.equal(getUrl.searchParams.get("response-content-type"), "application/pdf");
+
+    // 4. Rejects non-HTTPS endpoints and invalid SHA-256 digests.
+    assert.throws(
+      () =>
+        new R2ObjectStorageClient({
+          accountId: "acct123",
+          accessKeyId: "ak123",
+          secretAccessKey: "sk123",
+          bucketName: "ari-private-bucket",
+          endpoint: "http://insecure.r2.example.com",
+        }),
+      (err: unknown) => err instanceof StorageError && err.code === "STORAGE_NOT_CONFIGURED",
+    );
+
+    await assert.rejects(
+      () =>
+        client.createPresignedUpload({
+          ownerId: "owner-1",
+          filename: "spec.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: 128,
+          sha256Base64: "not-valid-base64",
+        }),
+      (err: unknown) => err instanceof StorageError && err.code === "INVALID_CHECKSUM",
+    );
+  });
 });

@@ -89,6 +89,7 @@ fun AssistantScreen(
     onRequestDeleteAttachment: (StoredFile) -> Unit = {},
     onDismissDeleteAttachment: () -> Unit = {},
     onConfirmDeleteAttachment: () -> Unit = {},
+    onBack: (() -> Unit)? = null,
     onOpenSettings: () -> Unit,
 ) {
     val colors = AriTheme.colors
@@ -144,6 +145,7 @@ fun AssistantScreen(
             modeLabel = uiState.statusBadgeLabel,
             showClear = uiState.hasMessages,
             hasAttachmentsBadge = uiState.attachmentCount > 0,
+            onBack = onBack,
             onOpenAttachments = {
                 onRefreshAttachments()
                 showAttachmentsSheet = true
@@ -252,6 +254,7 @@ private fun AssistantTopBar(
     modeLabel: String,
     showClear: Boolean,
     hasAttachmentsBadge: Boolean,
+    onBack: (() -> Unit)?,
     onOpenAttachments: () -> Unit,
     onOpenHistory: () -> Unit,
     onClear: () -> Unit,
@@ -270,6 +273,13 @@ private fun AssistantTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (onBack != null) {
+                TopBarIconButton(
+                    icon = AriIcons.ArrowBack,
+                    contentDescription = "Back to home",
+                    onClick = onBack,
+                )
+            }
             AriBrandMark(modifier = Modifier.size(28.dp))
             Column {
                 Text(

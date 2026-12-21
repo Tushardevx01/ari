@@ -342,6 +342,15 @@ fun ConversationAttachmentsSheet(
     onRefresh: () -> Unit,
     onDownload: (String) -> Unit,
     onRequestDelete: (StoredFile) -> Unit,
+    pendingAttachments: List<PendingAttachmentUiState> = emptyList(),
+    attachmentBannerError: String? = null,
+    uploadableCount: Int = 0,
+    onUploadAllPending: () -> Unit = {},
+    onClearCompletedPending: () -> Unit = {},
+    onRemovePending: (String) -> Unit = {},
+    onRetryPending: (String) -> Unit = {},
+    onCancelPending: (String) -> Unit = {},
+    onDismissAttachmentBannerError: () -> Unit = {},
 ) {
     val colors = AriTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -411,7 +420,6 @@ fun ConversationAttachmentsSheet(
                                 RoundedCornerShape(10.dp),
                             )
                             .clickable(role = Role.Button) {
-                                onDismiss()
                                 onAddAttachments()
                             }
                             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -431,6 +439,20 @@ fun ConversationAttachmentsSheet(
                         )
                     }
                 }
+            }
+
+            if (pendingAttachments.isNotEmpty() || attachmentBannerError != null) {
+                AttachmentPreviewStrip(
+                    items = pendingAttachments,
+                    bannerError = attachmentBannerError,
+                    uploadableCount = uploadableCount,
+                    onUploadAll = onUploadAllPending,
+                    onClearCompleted = onClearCompletedPending,
+                    onRemove = onRemovePending,
+                    onRetry = onRetryPending,
+                    onCancelUpload = onCancelPending,
+                    onDismissBannerError = onDismissAttachmentBannerError,
+                )
             }
 
             if (errorMessage != null) {

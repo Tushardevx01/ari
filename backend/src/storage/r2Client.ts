@@ -28,10 +28,16 @@ import {
   type StoredObjectMetadata,
 } from "./types.js";
 
+export type UrlPresignOptions = {
+  expiresIn: number;
+  unhoistableHeaders?: Set<string>;
+  signableHeaders?: Set<string>;
+};
+
 export type UrlPresigner = (
   client: S3Client,
   command: PutObjectCommand | GetObjectCommand,
-  options: { expiresIn: number },
+  options: UrlPresignOptions,
 ) => Promise<string>;
 
 export interface R2ClientOptions {
@@ -153,6 +159,8 @@ export class R2ObjectStorageClient implements ObjectStorageClient {
       region: "auto",
       endpoint: this.endpoint,
       forcePathStyle: false,
+      requestChecksumCalculation: "WHEN_REQUIRED",
+      responseChecksumValidation: "WHEN_REQUIRED",
       credentials: {
         accessKeyId: options.accessKeyId.trim(),
         secretAccessKey: options.secretAccessKey.trim(),
@@ -189,8 +197,19 @@ export class R2ObjectStorageClient implements ObjectStorageClient {
       ...(checksum ? { ChecksumSHA256: checksum } : {}),
     });
 
+    const unhoistableHeaders = new Set<string>(["content-type", "content-length"]);
+    const signableHeaders = new Set<string>(["content-type", "content-length", "host"]);
+    if (checksum) {
+      unhoistableHeaders.add("x-amz-checksum-sha256");
+      signableHeaders.add("x-amz-checksum-sha256");
+    }
+
     try {
-      const uploadUrl = await this.presigner(client, command, { expiresIn: expiresInSeconds });
+      const uploadUrl = await this.presigner(client, command, {
+        expiresIn: expiresInSeconds,
+        unhoistableHeaders,
+        signableHeaders,
+      });
       const expiresAt = new Date(this.now() + expiresInSeconds * 1_000).toISOString();
       const requiredHeaders: Record<string, string> = {
         "Content-Type": mimeType,

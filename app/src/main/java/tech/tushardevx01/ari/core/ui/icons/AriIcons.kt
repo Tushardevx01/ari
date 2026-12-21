@@ -576,4 +576,118 @@ object AriIcons {
             }
         }.build()
     }
+
+    val ChatBubble: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "AriChatBubble",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 1.8f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(21f, 11.5f)
+                arcToRelative(8.38f, 8.38f, 0f, false, true, -0.9f, 3.8f)
+                arcToRelative(8.5f, 8.5f, 0f, false, true, -7.6f, 4.7f)
+                arcToRelative(8.38f, 8.38f, 0f, false, true, -3.8f, -0.9f)
+                lineTo(3f, 21f)
+                lineToRelative(1.9f, -5.7f)
+                arcToRelative(8.38f, 8.38f, 0f, false, true, -0.9f, -3.8f)
+                arcToRelative(8.5f, 8.5f, 0f, false, true, 4.7f, -7.6f)
+                arcToRelative(8.38f, 8.38f, 0f, false, true, 3.8f, -0.9f)
+                horizontalLineToRelative(0.5f)
+                arcToRelative(8.48f, 8.48f, 0f, false, true, 8f, 8f)
+                close()
+            }
+        }.build()
+    }
+
+    val Sparkles: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "AriSparkles",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 1.8f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(12f, 3f)
+                lineToRelative(1.9f, 5.1f)
+                lineTo(19f, 10f)
+                lineToRelative(-5.1f, 1.9f)
+                lineTo(12f, 17f)
+                lineToRelative(-1.9f, -5.1f)
+                lineTo(5f, 10f)
+                lineToRelative(5.1f, -1.9f)
+                close()
+                moveTo(19f, 15f)
+                lineToRelative(0.9f, 2.1f)
+                lineTo(22f, 18f)
+                lineToRelative(-2.1f, 0.9f)
+                lineTo(19f, 21f)
+                lineToRelative(-0.9f, -2.1f)
+                lineTo(16f, 18f)
+                lineToRelative(2.1f, -0.9f)
+                close()
+            }
+        }.build()
+    }
+
+    val ChevronRight: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "AriChevronRight",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(9f, 18f)
+                lineToRelative(6f, -6f)
+                lineToRelative(-6f, -6f)
+            }
+        }.build()
+    }
+
+    val ArrowForward: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "AriArrowForward",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(5f, 12f)
+                horizontalLineToRelative(14f)
+                moveTo(13f, 6f)
+                lineToRelative(6f, 6f)
+                lineToRelative(-6f, 6f)
+            }
+        }.build()
+    }
 }
