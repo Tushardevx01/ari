@@ -370,6 +370,7 @@ export function createAriHandlers(deps: AriHttpDependencies) {
     res.setHeader("X-Accel-Buffering", "no");
     res.flushHeaders?.();
 
+    const socket = res.socket;
     const abortController = new AbortController();
     const onClose = () => {
       if (!res.writableEnded) {
@@ -377,6 +378,7 @@ export function createAriHandlers(deps: AriHttpDependencies) {
       }
     };
     res.on("close", onClose);
+    socket?.on("close", onClose);
 
     const writeEvent = (event: string, data: unknown) => {
       if (!res.writableEnded) {
@@ -537,6 +539,7 @@ export function createAriHandlers(deps: AriHttpDependencies) {
       }
     } finally {
       res.off("close", onClose);
+      socket?.off("close", onClose);
       if (!res.writableEnded) {
         res.end();
       }

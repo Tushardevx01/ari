@@ -1,6 +1,7 @@
 package tech.tushardevx01.ari.ai
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -175,6 +176,11 @@ class OkHttpAriBackendClient(
             .build()
 
         val call = httpClient.newCall(httpRequest)
+        val cancelHook = coroutineContext[Job]?.invokeOnCompletion { cause ->
+            if (cause != null && !call.isCanceled()) {
+                call.cancel()
+            }
+        }
 
         try {
             call.execute().use { response ->
@@ -247,6 +253,7 @@ class OkHttpAriBackendClient(
                 )
             }
         } finally {
+            cancelHook?.dispose()
             close()
         }
 
