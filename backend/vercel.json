@@ -4,8 +4,13 @@
   "buildCommand": "npm run typecheck",
   "functions": {
     "api/**/*.ts": {
-      "runtime": "@vercel/node@5",
       "maxDuration": 60
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/cleanup-pending",
+      "schedule": "0 3 * * *"
+    }
+  ]
 }
