@@ -398,7 +398,9 @@ fun SettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = uiState.isSignedIn && uiState.cloudConversationCount > 0) {
+                            .clickable(
+                                enabled = !uiState.isAuthBusy && uiState.isSignedIn && uiState.cloudConversationCount > 0,
+                            ) {
                                 showDeleteCloudDialog = true
                             }
                             .padding(horizontal = 16.dp, vertical = 14.dp),

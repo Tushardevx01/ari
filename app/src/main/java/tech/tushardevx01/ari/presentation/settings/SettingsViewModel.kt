@@ -8,16 +8,23 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import tech.tushardevx01.ari.ai.AriBackendApi
 import tech.tushardevx01.ari.ai.BackendCapabilities
 import tech.tushardevx01.ari.ai.BackendUrlValidator
+import tech.tushardevx01.ari.core.dispatchers.DefaultDispatcherProvider
+import tech.tushardevx01.ari.core.dispatchers.DispatcherProvider
 import tech.tushardevx01.ari.core.result.AriResult
+import tech.tushardevx01.ari.data.remote.AndroidAttachmentFileGateway
+import tech.tushardevx01.ari.data.remote.AttachmentFileGateway
 import tech.tushardevx01.ari.data.security.SessionStore
 import tech.tushardevx01.ari.device.DeviceInfoProvider
 import tech.tushardevx01.ari.domain.model.AccentOption
 import tech.tushardevx01.ari.domain.model.AiProviderOption
+import tech.tushardevx01.ari.domain.model.StoredFile
 import tech.tushardevx01.ari.domain.model.ThemeMode
 import tech.tushardevx01.ari.domain.repository.ConversationRepository
+import tech.tushardevx01.ari.domain.repository.FileTransferRepository
 import tech.tushardevx01.ari.domain.usecase.ClearConversationUseCase
 import tech.tushardevx01.ari.domain.usecase.ObserveConversationUseCase
 import tech.tushardevx01.ari.domain.usecase.ObservePreferencesUseCase
@@ -36,6 +43,9 @@ class SettingsViewModel(
     private val sessionStore: SessionStore,
     private val permissionInspector: PermissionInspector,
     deviceInfoProvider: DeviceInfoProvider,
+    private val fileTransferRepository: FileTransferRepository? = null,
+    private val attachmentFileGateway: AttachmentFileGateway? = null,
+    private val dispatchers: DispatcherProvider = DefaultDispatcherProvider(),
 ) : ViewModel() {
 
     private val permissionsFlow = MutableStateFlow(permissionInspector.inspectDeclaredPermissions())
@@ -246,17 +256,52 @@ class SettingsViewModel(
         }
     }
 
-    fun onDeleteCloudHistory() {
+    fun onDeleteCloudHistory(onCompleted: () -> Unit = {}) {
+        if (isAuthBusy.value) return
         viewModelScope.launch {
+            isAuthBusy.value = true
             authError.value = null
-            when (val result = syncCloudConversationsUseCase.deleteAllCloudHistory()) {
-                is AriResult.Success -> {
-                    authFeedback.value = "Deleted ${result.data} conversation(s) from cloud history."
+            authFeedback.value = null
+            try {
+                val attachedFilesBeforeDelete = listAttachedCloudFilesBeforeDelete()
+                when (val result = syncCloudConversationsUseCase.deleteAllCloudHistory()) {
+                    is AriResult.Success -> {
+                        if (attachedFilesBeforeDelete.isNotEmpty() && attachmentFileGateway != null) {
+                            withContext(dispatchers.io) {
+                                attachedFilesBeforeDelete.forEach { file ->
+                                    if (AndroidAttachmentFileGateway.isSafeAttachmentId(file.id)) {
+                                        attachmentFileGateway.deleteCachedFile(file)
+                                    }
+                                }
+                            }
+                        }
+                        authFeedback.value = "Deleted ${result.data} conversation(s) from cloud history."
+                        onCompleted()
+                    }
+                    is AriResult.Failure -> {
+                        authError.value = result.reason
+                    }
                 }
-                is AriResult.Failure -> {
-                    authError.value = result.reason
-                }
+            } finally {
+                isAuthBusy.value = false
             }
+        }
+    }
+
+    private suspend fun listAttachedCloudFilesBeforeDelete(): List<StoredFile> {
+        val filesResult = if (fileTransferRepository != null) {
+            fileTransferRepository.listFiles(conversationId = null)
+        } else {
+            val url = observePreferencesUseCase().value.backendUrl.trim()
+            val session = sessionStore.getValidSession() ?: return emptyList()
+            if (url.isEmpty()) return emptyList()
+            backendApi.listFiles(url, session.token, conversationId = null)
+        }
+        return when (filesResult) {
+            is AriResult.Success -> filesResult.data.filter {
+                it.conversationId != null && AndroidAttachmentFileGateway.isSafeAttachmentId(it.id)
+            }
+            is AriResult.Failure -> emptyList()
         }
     }
 }

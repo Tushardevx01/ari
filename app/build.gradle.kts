@@ -1,3 +1,6 @@
+import org.gradle.api.GradleException
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -24,8 +27,62 @@ android {
         buildConfigField("String", "ARI_BACKEND_URL", "\"$configuredBackendUrl\"")
     }
 
+    val keystoreProps = Properties().apply {
+        val propsFile = rootProject.file("keystore.properties")
+        if (propsFile.isFile) {
+            propsFile.inputStream().use { load(it) }
+        }
+    }
+
+    fun signingSetting(name: String): String? =
+        System.getenv(name)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: keystoreProps.getProperty(name)?.trim()?.takeIf { it.isNotEmpty() }
+
+    val releaseStoreFilePath = signingSetting("ARI_RELEASE_STORE_FILE")
+    val releaseStorePassword = signingSetting("ARI_RELEASE_STORE_PASSWORD")
+    val releaseKeyAlias = signingSetting("ARI_RELEASE_KEY_ALIAS")
+    val releaseKeyPassword = signingSetting("ARI_RELEASE_KEY_PASSWORD")
+
+    val releaseSigningValues = listOf(
+        releaseStoreFilePath,
+        releaseStorePassword,
+        releaseKeyAlias,
+        releaseKeyPassword,
+    )
+    val hasAnyReleaseSigning = releaseSigningValues.any { it != null }
+    val validatedReleaseStoreFile = releaseStoreFilePath
+        ?.let { file(it) }
+        ?.takeIf { it.isFile && !it.name.equals("debug.keystore", ignoreCase = true) }
+    val hasValidReleaseSigning =
+        releaseSigningValues.all { it != null } &&
+            validatedReleaseStoreFile != null &&
+            !releaseKeyAlias.equals("androiddebugkey", ignoreCase = true)
+
+    if (hasAnyReleaseSigning && !hasValidReleaseSigning) {
+        throw GradleException(
+            "Incomplete or invalid release signing configuration. Set ARI_RELEASE_STORE_FILE (existing non-debug keystore), ARI_RELEASE_STORE_PASSWORD, ARI_RELEASE_KEY_ALIAS, and ARI_RELEASE_KEY_PASSWORD.",
+        )
+    }
+
+    signingConfigs {
+        if (hasValidReleaseSigning) {
+            create("release") {
+                storeFile = validatedReleaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (hasValidReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -36,6 +93,25 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+        }
+    }
+
+    val appProjectPath = project.path
+    gradle.taskGraph.whenReady {
+        val protectedReleaseTasks = setOf(
+            "assembleRelease",
+            "packageRelease",
+            "bundleRelease",
+            "signReleaseBundle",
+            "validateSigningRelease",
+        )
+        val requiresReleaseSigning = allTasks.any { task ->
+            task.project.path == appProjectPath && task.name in protectedReleaseTasks
+        }
+        if (requiresReleaseSigning && !hasValidReleaseSigning) {
+            throw GradleException(
+                "Release build aborted: release signing credentials are missing. Provide ARI_RELEASE_STORE_FILE, ARI_RELEASE_STORE_PASSWORD, ARI_RELEASE_KEY_ALIAS, and ARI_RELEASE_KEY_PASSWORD via environment variables or Git-ignored keystore.properties.",
+            )
         }
     }
 

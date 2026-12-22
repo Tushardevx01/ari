@@ -203,6 +203,9 @@ fun AriNavGraph(
                         sessionStore = appContainer.sessionStore,
                         permissionInspector = appContainer.permissionInspector,
                         deviceInfoProvider = appContainer.deviceInfoProvider,
+                        fileTransferRepository = appContainer.fileTransferRepository,
+                        attachmentFileGateway = appContainer.attachmentFileGateway,
+                        dispatchers = appContainer.dispatchers,
                     )
                 },
             )
@@ -227,7 +230,11 @@ fun AriNavGraph(
                 onSpokenRepliesChanged = viewModel::onSpokenRepliesChanged,
                 onHapticsChanged = viewModel::onHapticsChanged,
                 onClearLocalSession = viewModel::onClearLocalSession,
-                onDeleteCloudHistory = viewModel::onDeleteCloudHistory,
+                onDeleteCloudHistory = {
+                    viewModel.onDeleteCloudHistory {
+                        assistantViewModel.refreshConversationAttachments()
+                    }
+                },
             )
         }
     }

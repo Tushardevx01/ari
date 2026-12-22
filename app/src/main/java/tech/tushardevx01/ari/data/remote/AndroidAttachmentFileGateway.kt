@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.content.FileProvider
 import tech.tushardevx01.ari.domain.model.StoredFile
 import java.io.File
+import java.nio.file.Files
 
 interface AttachmentFileGateway {
     fun destinationFor(file: StoredFile): File
@@ -39,10 +40,12 @@ class AndroidAttachmentFileGateway(
     override fun deleteCachedFile(file: StoredFile): Boolean {
         if (!isSafeAttachmentId(file.id)) return false
         val attachmentsDir = File(appContext.filesDir, "attachments")
+        if (!attachmentsDir.exists() || !attachmentsDir.isDirectory) return false
+        val expected = File(attachmentsDir, "${file.id}_${sanitizeCachedFilename(file.filename)}")
         return deleteCachedAttachmentFiles(
             attachmentsDir = attachmentsDir,
             fileId = file.id,
-            expectedDestination = destinationFor(file),
+            expectedDestination = expected,
         )
     }
 
@@ -72,6 +75,9 @@ class AndroidAttachmentFileGateway(
         ): Boolean {
             if (!isSafeAttachmentId(fileId)) return false
             if (!attachmentsDir.exists() || !attachmentsDir.isDirectory) return false
+            if (runCatching { Files.isSymbolicLink(attachmentsDir.toPath()) }.getOrDefault(false)) {
+                return false
+            }
             val canonicalRoot = runCatching { attachmentsDir.canonicalFile }.getOrNull() ?: return false
             val prefix = "${fileId}_"
 
@@ -87,9 +93,13 @@ class AndroidAttachmentFileGateway(
 
             var deletedAny = false
             for (candidate in candidates) {
+                if (runCatching { Files.isSymbolicLink(candidate.toPath()) }.getOrDefault(false)) {
+                    continue
+                }
                 if (!candidate.exists() || !candidate.isFile) continue
-                val canonicalParent = runCatching { candidate.canonicalFile.parentFile }.getOrNull()
-                if (canonicalParent != canonicalRoot) continue
+                val canonicalCandidate = runCatching { candidate.canonicalFile }.getOrNull() ?: continue
+                if (canonicalCandidate.parentFile != canonicalRoot) continue
+                if (!canonicalCandidate.name.startsWith(prefix)) continue
                 if (candidate.delete()) {
                     deletedAny = true
                 }
