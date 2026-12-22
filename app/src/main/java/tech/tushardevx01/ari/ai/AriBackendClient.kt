@@ -88,6 +88,7 @@ class OkHttpAriBackendClient(
     private val httpClient: OkHttpClient = defaultClient(),
     private val allowDebugHttp: Boolean = BuildConfig.DEBUG,
     private val allowInsecureStorageUrlForTests: Boolean = false,
+    private val onSessionUnauthorized: () -> Unit = {},
 ) : AriBackendApi {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -317,6 +318,7 @@ class OkHttpAriBackendClient(
             httpClient.newCall(request).execute().use { response ->
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
+                    notifyIfUnauthorized(response.code)
                     return@withContext AriResult.Failure(
                         extractErrorMessage(body) ?: "Failed to load conversations (HTTP ${response.code}).",
                     )
@@ -362,6 +364,7 @@ class OkHttpAriBackendClient(
             httpClient.newCall(request).execute().use { response ->
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
+                    notifyIfUnauthorized(response.code)
                     return@withContext AriResult.Failure(
                         extractErrorMessage(body) ?: "Failed to open conversation (HTTP ${response.code}).",
                     )
@@ -433,6 +436,7 @@ class OkHttpAriBackendClient(
             httpClient.newCall(request).execute().use { response ->
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
+                    notifyIfUnauthorized(response.code)
                     return@withContext AriResult.Failure(
                         extractErrorMessage(body) ?: "Failed to delete conversation (HTTP ${response.code}).",
                     )
@@ -461,6 +465,7 @@ class OkHttpAriBackendClient(
             httpClient.newCall(request).execute().use { response ->
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
+                    notifyIfUnauthorized(response.code)
                     return@withContext AriResult.Failure(
                         extractErrorMessage(body) ?: "Failed to delete cloud history (HTTP ${response.code}).",
                     )
@@ -749,7 +754,10 @@ class OkHttpAriBackendClient(
         val baseFailure = mapHttpFailure(status, retryAfterHeader, body)
         val backendMessage = extractErrorMessage(body)
         return when (status) {
-            401, 403 -> baseFailure.message
+            401, 403 -> {
+                if (status == 401) onSessionUnauthorized()
+                baseFailure.message
+            }
             404 -> backendMessage ?: "File or conversation was not found."
             409 -> backendMessage ?: "File is not ready or was already deleted."
             410 -> backendMessage ?: "Upload URL or file has expired."
@@ -813,6 +821,12 @@ class OkHttpAriBackendClient(
                 message = message ?: "Request failed (HTTP $status).",
                 retryable = false,
             )
+        }
+    }
+
+    private fun notifyIfUnauthorized(status: Int) {
+        if (status == 401) {
+            onSessionUnauthorized()
         }
     }
 

@@ -56,7 +56,9 @@ class AppContainer(context: Context) {
     val preferencesRepository: PreferencesRepository = SharedPreferencesRepository(context)
     val sessionStore: SessionStore = KeystoreSessionStore(context)
 
-    val backendApi: AriBackendApi = OkHttpAriBackendClient()
+    val backendApi: AriBackendApi = OkHttpAriBackendClient(
+        onSessionUnauthorized = { sessionStore.clear() },
+    )
     val r2TransferClient: R2TransferClient = OkHttpR2TransferClient()
     val localFileSourceResolver: LocalFileSourceResolver = AndroidContentResolverSource(context)
     val attachmentFileGateway: AttachmentFileGateway = AndroidAttachmentFileGateway(context)

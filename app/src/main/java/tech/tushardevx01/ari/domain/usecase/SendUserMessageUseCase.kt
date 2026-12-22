@@ -1,7 +1,10 @@
 package tech.tushardevx01.ari.domain.usecase
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withContext
 import tech.tushardevx01.ari.ai.AiChatRequest
 import tech.tushardevx01.ari.ai.AiEngine
 import tech.tushardevx01.ari.ai.AiFailureCode
@@ -148,8 +151,9 @@ class SendUserMessageUseCase(
             retry = isRetry,
         )
 
-        aiEngine.streamResponse(request).collect { event ->
-            when (event) {
+        try {
+            aiEngine.streamResponse(request).collect { event ->
+                when (event) {
                 is AiStreamEvent.Started -> {
                     if (!event.conversationId.isNullOrBlank()) {
                         conversationRepository.setActiveConversationId(event.conversationId)
@@ -289,6 +293,21 @@ class SendUserMessageUseCase(
                     emit(SendMessageStatus.Failed(event.failure.message, event.failure.code))
                 }
             }
+        }
+        } catch (ce: CancellationException) {
+            if (placeholderCreated) {
+                withContext(NonCancellable) {
+                    conversationRepository.updateMessage(assistantPlaceholderId) { msg ->
+                        msg.copy(
+                            content = accumulated,
+                            deliveryState = MessageDeliveryState.FAILED,
+                            errorCode = AiFailureCode.CANCELLED.name,
+                            retryPrompt = trimmed,
+                        )
+                    }
+                }
+            }
+            throw ce
         }
     }
 }

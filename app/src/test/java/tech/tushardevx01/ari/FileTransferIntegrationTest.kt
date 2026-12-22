@@ -556,4 +556,33 @@ class FileTransferIntegrationTest {
         assertEquals(FileUploadStatus.PENDING_DELETE, FileUploadStatus.fromApiValue("pending_delete"))
         assertEquals(FileUploadStatus.UNKNOWN, FileUploadStatus.fromApiValue("other"))
     }
+
+    @Test
+    fun notifiesSessionUnauthorizedCallbackOn401FromConversationsAndStorage() = runTest {
+        var unauthorizedCount = 0
+        val apiUrl = startServer {
+            createContext("/api/conversations") { ex ->
+                val resp = """{"error":{"code":"TOKEN_REVOKED","message":"Session has been signed out."}}""".toByteArray()
+                ex.sendResponseHeaders(401, resp.size.toLong())
+                ex.responseBody.use { it.write(resp) }
+            }
+            createContext("/api/files") { ex ->
+                val resp = """{"error":{"code":"TOKEN_EXPIRED","message":"Expired."}}""".toByteArray()
+                ex.sendResponseHeaders(401, resp.size.toLong())
+                ex.responseBody.use { it.write(resp) }
+            }
+        }
+        val client = OkHttpAriBackendClient(
+            allowDebugHttp = true,
+            allowInsecureStorageUrlForTests = true,
+            onSessionUnauthorized = { unauthorizedCount++ },
+        )
+
+        val convRes = client.listConversations(apiUrl, "revoked-tok")
+        val filesRes = client.listFiles(apiUrl, "expired-tok")
+
+        assertTrue(convRes is AriResult.Failure)
+        assertTrue(filesRes is AriResult.Failure)
+        assertEquals(2, unauthorizedCount)
+    }
 }

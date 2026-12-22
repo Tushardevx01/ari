@@ -1,8 +1,12 @@
 package tech.tushardevx01.ari
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -126,5 +130,39 @@ class SendUserMessageUseCaseTest {
         assertEquals(MessageDeliveryState.FAILED, failed.deliveryState)
         assertNotNull(failed.retryPrompt)
         assertEquals("Ping", failed.retryPrompt)
+    }
+
+    @Test
+    fun midStreamCancellationMarksPartialAssistantMessageCancelledWithRetryPrompt() = runTest {
+        val repository = InMemoryConversationRepository()
+        val firstDeltaEmitted = CompletableDeferred<Unit>()
+        val fakeEngine = object : AiEngine {
+            override val providerId = "auto"
+            override fun streamResponse(request: AiChatRequest): Flow<AiStreamEvent> = flow {
+                emit(AiStreamEvent.Started("conv-cancel", "u-1", "auto"))
+                emit(AiStreamEvent.Delta("Partial reply", "gemini", "gemini-3-flash-preview"))
+                firstDeltaEmitted.complete(Unit)
+                CompletableDeferred<Unit>().await()
+            }
+        }
+        val useCase = SendUserMessageUseCase(
+            conversationRepository = repository,
+            preferencesRepository = AiProviderRouterTest.TestPreferencesRepository(UserPreferences()),
+            aiEngine = fakeEngine,
+            clock = Clock { 5_000L },
+        )
+
+        val job = launch {
+            useCase("Write a long story").collect {}
+        }
+        firstDeltaEmitted.await()
+        job.cancel()
+        job.join()
+
+        val assistant = repository.messages.value.single { it.author == MessageAuthor.ASSISTANT }
+        assertEquals("Partial reply", assistant.content)
+        assertEquals(MessageDeliveryState.FAILED, assistant.deliveryState)
+        assertEquals(AiFailureCode.CANCELLED.name, assistant.errorCode)
+        assertEquals("Write a long story", assistant.retryPrompt)
     }
 }
