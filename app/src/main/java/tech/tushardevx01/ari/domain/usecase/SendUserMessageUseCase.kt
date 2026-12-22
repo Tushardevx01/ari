@@ -137,6 +137,7 @@ class SendUserMessageUseCase(
 
         val assistantPlaceholderId = idGenerator()
         var placeholderCreated = false
+        var streamCompleted = false
         var accumulated = ""
         var activeProviderId: String? = null
         var activeModel: String? = null
@@ -216,6 +217,7 @@ class SendUserMessageUseCase(
                 }
 
                 is AiStreamEvent.Completed -> {
+                    streamCompleted = true
                     if (!event.conversationId.isNullOrBlank()) {
                         conversationRepository.setActiveConversationId(event.conversationId)
                     }
@@ -295,15 +297,19 @@ class SendUserMessageUseCase(
             }
         }
         } catch (ce: CancellationException) {
-            if (placeholderCreated) {
+            if (placeholderCreated && !streamCompleted) {
                 withContext(NonCancellable) {
                     conversationRepository.updateMessage(assistantPlaceholderId) { msg ->
-                        msg.copy(
-                            content = accumulated,
-                            deliveryState = MessageDeliveryState.FAILED,
-                            errorCode = AiFailureCode.CANCELLED.name,
-                            retryPrompt = trimmed,
-                        )
+                        if (msg.deliveryState == MessageDeliveryState.STREAMING) {
+                            msg.copy(
+                                content = accumulated,
+                                deliveryState = MessageDeliveryState.FAILED,
+                                errorCode = AiFailureCode.CANCELLED.name,
+                                retryPrompt = trimmed,
+                            )
+                        } else {
+                            msg
+                        }
                     }
                 }
             }

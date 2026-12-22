@@ -32,6 +32,7 @@ import tech.tushardevx01.ari.core.dispatchers.DispatcherProvider
 import tech.tushardevx01.ari.core.result.AriResult
 import tech.tushardevx01.ari.core.time.Clock
 import tech.tushardevx01.ari.data.local.InMemoryConversationRepository
+import tech.tushardevx01.ari.data.remote.AndroidAttachmentFileGateway
 import tech.tushardevx01.ari.data.remote.AttachmentFileGateway
 import tech.tushardevx01.ari.data.remote.LocalFileSourceResolver
 import tech.tushardevx01.ari.data.remote.ResolvedLocalFile
@@ -193,17 +194,24 @@ class AssistantAttachmentViewModelTest {
         fileRepo: FakeFileTransferRepository = FakeFileTransferRepository(),
         localFiles: Map<String, ResolvedLocalFile> = emptyMap(),
         backendApi: FakeBackendApiForFiles = FakeBackendApiForFiles(),
+        cacheRoot: File = File(System.getProperty("java.io.tmpdir"), "ari-vm-test-${System.nanoTime()}"),
     ): Triple<AssistantViewModel, FakeFileTransferRepository, FakeBackendApiForFiles> {
         val convRepo = InMemoryConversationRepository()
         val prefsRepo = AiProviderRouterTest.TestPreferencesRepository(
             UserPreferences(selectedProvider = AiProviderOption.NONE, backendUrl = "https://ari.example.com"),
         )
         val sessionStore = InMemorySessionStore(activeSession())
-        val tempRoot = File(System.getProperty("java.io.tmpdir"), "ari-vm-test-${System.nanoTime()}")
+        val tempRoot = cacheRoot
         val gateway = object : AttachmentFileGateway {
             override fun destinationFor(file: StoredFile): File = File(tempRoot, "${file.id}_${file.filename}")
             override fun toShareableContentUri(file: File): String =
                 "content://tech.tushardevx01.ari.debug.fileprovider/ari_attachments/${file.name}"
+            override fun deleteCachedFile(file: StoredFile): Boolean =
+                AndroidAttachmentFileGateway.deleteCachedAttachmentFiles(
+                    attachmentsDir = tempRoot,
+                    fileId = file.id,
+                    expectedDestination = destinationFor(file),
+                )
         }
         val resolver = LocalFileSourceResolver { uri ->
             localFiles[uri]?.let { AriResult.Success(it) } ?: AriResult.Failure("Missing file")
@@ -373,52 +381,63 @@ class AssistantAttachmentViewModelTest {
                 createdAtIso = "2026-12-21T16:15:00Z",
             )
         }
-        val (vm, _, _) = buildHarness(fileRepo = fileRepo)
-        val collectJob = launch { vm.uiState.collect {} }
-        advanceUntilIdle()
+        val cacheRoot = File(System.getProperty("java.io.tmpdir"), "ari-vm-del-${System.nanoTime()}")
+        try {
+            val (vm, _, _) = buildHarness(fileRepo = fileRepo, cacheRoot = cacheRoot)
+            val collectJob = launch { vm.uiState.collect {} }
+            advanceUntilIdle()
 
-        vm.onOpenConversation("conv-1")
-        advanceUntilIdle()
-        assertEquals(1, vm.uiState.value.conversationAttachments.size)
+            vm.onOpenConversation("conv-1")
+            advanceUntilIdle()
+            assertEquals(1, vm.uiState.value.conversationAttachments.size)
 
-        // Download failure does not claim success or emit open event.
-        fileRepo.failNextDownload = true
-        vm.onDownloadAttachment("conv-file-1")
-        advanceUntilIdle()
-        assertEquals(RemoteFileDownloadStage.FAILED, vm.uiState.value.conversationAttachments.single().downloadStage)
-        assertNull(vm.uiState.value.downloadedOpenEvent)
+            // Download failure does not claim success or emit open event.
+            fileRepo.failNextDownload = true
+            vm.onDownloadAttachment("conv-file-1")
+            advanceUntilIdle()
+            assertEquals(RemoteFileDownloadStage.FAILED, vm.uiState.value.conversationAttachments.single().downloadStage)
+            assertNull(vm.uiState.value.downloadedOpenEvent)
 
-        // Successful download emits FileProvider URI without exposing raw path in event.
-        vm.onDownloadAttachment("conv-file-1")
-        advanceUntilIdle()
-        val downloadedItem = vm.uiState.value.conversationAttachments.single()
-        assertEquals(RemoteFileDownloadStage.DOWNLOADED, downloadedItem.downloadStage)
-        val openEvent = vm.uiState.value.downloadedOpenEvent
-        assertNotNull(openEvent)
-        assertTrue(openEvent!!.contentUri.startsWith("content://"))
-        vm.onViewerUnavailable(openEvent.filename, openEvent.mimeType)
-        advanceUntilIdle()
-        assertNull(vm.uiState.value.downloadedOpenEvent)
-        assertTrue(vm.uiState.value.attachmentsError!!.contains("no installed app"))
+            // Successful download emits FileProvider URI without exposing raw path in event.
+            vm.onDownloadAttachment("conv-file-1")
+            advanceUntilIdle()
+            val downloadedItem = vm.uiState.value.conversationAttachments.single()
+            assertEquals(RemoteFileDownloadStage.DOWNLOADED, downloadedItem.downloadStage)
+            val openEvent = vm.uiState.value.downloadedOpenEvent
+            assertNotNull(openEvent)
+            assertTrue(openEvent!!.contentUri.startsWith("content://"))
+            vm.onViewerUnavailable(openEvent.filename, openEvent.mimeType)
+            advanceUntilIdle()
+            assertNull(vm.uiState.value.downloadedOpenEvent)
+            assertTrue(vm.uiState.value.attachmentsError!!.contains("no installed app"))
 
-        // Delete confirmation failure keeps file; retry removes file.
-        vm.onRequestDeleteAttachment(downloadedItem.file)
-        advanceUntilIdle()
-        assertNotNull(vm.uiState.value.pendingDeleteAttachment)
+            val cachedFile = File(cacheRoot, openEvent.contentUri.substringAfterLast('/'))
+            assertTrue(cachedFile.exists())
 
-        fileRepo.failNextDelete = true
-        vm.onConfirmDeleteAttachment()
-        advanceUntilIdle()
-        assertNull(vm.uiState.value.pendingDeleteAttachment)
-        assertEquals(1, vm.uiState.value.conversationAttachments.size)
-        assertFalse(vm.uiState.value.conversationAttachments.single().isDeleting)
+            // Delete confirmation failure keeps remote attachment AND locally cached file.
+            vm.onRequestDeleteAttachment(downloadedItem.file)
+            advanceUntilIdle()
+            assertNotNull(vm.uiState.value.pendingDeleteAttachment)
 
-        vm.onRequestDeleteAttachment(downloadedItem.file)
-        vm.onConfirmDeleteAttachment()
-        advanceUntilIdle()
-        assertEquals(0, vm.uiState.value.conversationAttachments.size)
+            fileRepo.failNextDelete = true
+            vm.onConfirmDeleteAttachment()
+            advanceUntilIdle()
+            assertNull(vm.uiState.value.pendingDeleteAttachment)
+            assertEquals(1, vm.uiState.value.conversationAttachments.size)
+            assertFalse(vm.uiState.value.conversationAttachments.single().isDeleting)
+            assertTrue(cachedFile.exists())
 
-        collectJob.cancel()
+            // Retry delete removes remote attachment AND locally cached file.
+            vm.onRequestDeleteAttachment(downloadedItem.file)
+            vm.onConfirmDeleteAttachment()
+            advanceUntilIdle()
+            assertEquals(0, vm.uiState.value.conversationAttachments.size)
+            assertFalse(cachedFile.exists())
+
+            collectJob.cancel()
+        } finally {
+            cacheRoot.deleteRecursively()
+        }
     }
 
     @Test

@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import tech.tushardevx01.ari.ai.AriBackendApi
 import tech.tushardevx01.ari.ai.BackendCapabilities
+import tech.tushardevx01.ari.ai.BackendUrlValidator
 import tech.tushardevx01.ari.core.result.AriResult
 import tech.tushardevx01.ari.data.security.SessionStore
 import tech.tushardevx01.ari.device.DeviceInfoProvider
@@ -135,10 +136,31 @@ class SettingsViewModel(
     fun onBackendUrlSaved(url: String) {
         authError.value = null
         authFeedback.value = null
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) {
+            backendCapabilities.value = null
+            viewModelScope.launch {
+                updatePreferencesUseCase.setBackendUrl("")
+                val restored = observePreferencesUseCase().value.backendUrl
+                authFeedback.value = if (restored.isNotBlank()) {
+                    "Restored default backend URL."
+                } else {
+                    "Backend URL cleared."
+                }
+            }
+            return
+        }
+
+        val validated = BackendUrlValidator.validateHttps(trimmed)
+        if (validated == null) {
+            authError.value = "Enter a valid HTTPS backend URL (HTTP and malformed URLs are not allowed)."
+            return
+        }
+
         backendCapabilities.value = null
         viewModelScope.launch {
-            updatePreferencesUseCase.setBackendUrl(url)
-            authFeedback.value = if (url.isBlank()) "Backend URL cleared." else "Backend URL saved."
+            updatePreferencesUseCase.setBackendUrl(validated)
+            authFeedback.value = "Backend URL saved."
         }
     }
 

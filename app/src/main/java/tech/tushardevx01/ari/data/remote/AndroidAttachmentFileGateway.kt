@@ -8,6 +8,7 @@ import java.io.File
 interface AttachmentFileGateway {
     fun destinationFor(file: StoredFile): File
     fun toShareableContentUri(file: File): String?
+    fun deleteCachedFile(file: StoredFile): Boolean = false
 }
 
 class AndroidAttachmentFileGateway(
@@ -20,12 +21,9 @@ class AndroidAttachmentFileGateway(
         val attachmentsDir = File(appContext.filesDir, "attachments").apply {
             if (!exists()) mkdirs()
         }
-        val cleanName = file.filename
-            .replace(Regex("[^A-Za-z0-9._-]"), "_")
-            .trim('.')
-            .ifEmpty { "attachment" }
-            .take(120)
-        return File(attachmentsDir, "${file.id}_$cleanName")
+        val cleanName = sanitizeCachedFilename(file.filename)
+        val safeId = if (isSafeAttachmentId(file.id)) file.id else "invalid"
+        return File(attachmentsDir, "${safeId}_$cleanName")
     }
 
     override fun toShareableContentUri(file: File): String? {
@@ -36,5 +34,67 @@ class AndroidAttachmentFileGateway(
                 file,
             ).toString()
         }.getOrNull()
+    }
+
+    override fun deleteCachedFile(file: StoredFile): Boolean {
+        if (!isSafeAttachmentId(file.id)) return false
+        val attachmentsDir = File(appContext.filesDir, "attachments")
+        return deleteCachedAttachmentFiles(
+            attachmentsDir = attachmentsDir,
+            fileId = file.id,
+            expectedDestination = destinationFor(file),
+        )
+    }
+
+    companion object {
+        private val SAFE_ATTACHMENT_ID_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+        internal fun isSafeAttachmentId(id: String): Boolean {
+            return SAFE_ATTACHMENT_ID_REGEX.matches(id) && !id.contains("..")
+        }
+
+        internal fun sanitizeCachedFilename(filename: String): String {
+            return filename
+                .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                .trim('.')
+                .ifEmpty { "attachment" }
+                .take(120)
+        }
+
+        /**
+         * Safely deletes any cached file matching `<fileId>_*` strictly inside [attachmentsDir].
+         * Blocks path traversal, symlink escapes outside [attachmentsDir], and sibling deletions.
+         */
+        internal fun deleteCachedAttachmentFiles(
+            attachmentsDir: File,
+            fileId: String,
+            expectedDestination: File? = null,
+        ): Boolean {
+            if (!isSafeAttachmentId(fileId)) return false
+            if (!attachmentsDir.exists() || !attachmentsDir.isDirectory) return false
+            val canonicalRoot = runCatching { attachmentsDir.canonicalFile }.getOrNull() ?: return false
+            val prefix = "${fileId}_"
+
+            val candidates = linkedSetOf<File>()
+            if (expectedDestination != null && expectedDestination.name.startsWith(prefix)) {
+                candidates += expectedDestination
+            }
+            attachmentsDir.listFiles()?.forEach { child ->
+                if (child.name.startsWith(prefix)) {
+                    candidates += child
+                }
+            }
+
+            var deletedAny = false
+            for (candidate in candidates) {
+                if (!candidate.exists() || !candidate.isFile) continue
+                val canonicalParent = runCatching { candidate.canonicalFile.parentFile }.getOrNull()
+                if (canonicalParent != canonicalRoot) continue
+                if (candidate.delete()) {
+                    deletedAny = true
+                }
+            }
+            return deletedAny
+        }
     }
 }

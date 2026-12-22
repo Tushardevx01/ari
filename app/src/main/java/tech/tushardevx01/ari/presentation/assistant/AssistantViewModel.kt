@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import tech.tushardevx01.ari.core.dispatchers.DefaultDispatcherProvider
 import tech.tushardevx01.ari.core.dispatchers.DispatcherProvider
 import tech.tushardevx01.ari.core.result.AriResult
@@ -242,6 +243,7 @@ class AssistantViewModel(
         voiceController.stopListening()
         voiceController.stopSpeaking()
         activeGenerationJob = viewModelScope.launch {
+            val currentJob = coroutineContext[Job]
             isGenerating.value = true
             activeProviderLabel.value = null
             voiceController.setState(AssistantState.THINKING)
@@ -281,11 +283,16 @@ class AssistantViewModel(
                     }
                 }
             } catch (_: CancellationException) {
-                voiceController.stopSpeaking()
-                voiceController.reset()
+                if (activeGenerationJob === currentJob) {
+                    voiceController.stopSpeaking()
+                    voiceController.reset()
+                }
             } finally {
-                isGenerating.value = false
-                activeProviderLabel.value = null
+                if (activeGenerationJob === currentJob) {
+                    activeGenerationJob = null
+                    isGenerating.value = false
+                    activeProviderLabel.value = null
+                }
             }
         }
     }
@@ -330,8 +337,18 @@ class AssistantViewModel(
     fun onDeleteCloudConversation(conversationId: String) {
         viewModelScope.launch {
             historyError.value = null
+            val associatedFiles = conversationAttachments.value
+                .filter { it.file.conversationId == conversationId }
+                .map { it.file }
             when (val result = syncCloudConversationsUseCase.deleteConversation(conversationId)) {
-                is AriResult.Success -> refreshConversationAttachments()
+                is AriResult.Success -> {
+                    if (associatedFiles.isNotEmpty()) {
+                        withContext(dispatchers.io) {
+                            associatedFiles.forEach { attachmentFileGateway?.deleteCachedFile(it) }
+                        }
+                    }
+                    refreshConversationAttachments()
+                }
                 is AriResult.Failure -> historyError.value = result.reason
             }
         }
@@ -780,6 +797,9 @@ class AssistantViewModel(
                 when (val result = repo.deleteFile(target.id)) {
                     is AriResult.Success -> {
                         activeDownloadJobs[target.id]?.cancel()
+                        withContext(dispatchers.io) {
+                            attachmentFileGateway?.deleteCachedFile(target)
+                        }
                         conversationAttachments.update { list -> list.filterNot { it.file.id == target.id } }
                         refreshConversationAttachments()
                     }

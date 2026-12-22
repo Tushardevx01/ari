@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import tech.tushardevx01.ari.BuildConfig
+import tech.tushardevx01.ari.ai.BackendUrlValidator
 import tech.tushardevx01.ari.domain.model.AccentOption
 import tech.tushardevx01.ari.domain.model.AiProviderOption
 import tech.tushardevx01.ari.domain.model.ThemeMode
@@ -16,10 +17,13 @@ import tech.tushardevx01.ari.domain.repository.PreferencesRepository
 
 class SharedPreferencesRepository(
     context: Context,
+    defaultBackendUrl: String = BuildConfig.ARI_BACKEND_URL,
 ) : PreferencesRepository {
 
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val normalizedDefaultBackendUrl: String =
+        BackendUrlValidator.validateHttps(defaultBackendUrl).orEmpty()
 
     private val _preferences = MutableStateFlow(loadPreferences())
     override val preferences: StateFlow<UserPreferences> = _preferences.asStateFlow()
@@ -45,9 +49,15 @@ class SharedPreferencesRepository(
     }
 
     override suspend fun updateBackendUrl(url: String) {
-        val normalized = url.trim().removeSuffix("/")
-        prefs.edit().putString(KEY_BACKEND_URL, normalized).apply()
-        _preferences.update { it.copy(backendUrl = normalized) }
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) {
+            prefs.edit().remove(KEY_BACKEND_URL).apply()
+            _preferences.update { it.copy(backendUrl = normalizedDefaultBackendUrl) }
+            return
+        }
+        val validated = BackendUrlValidator.validateHttps(trimmed) ?: return
+        prefs.edit().putString(KEY_BACKEND_URL, validated).apply()
+        _preferences.update { it.copy(backendUrl = validated) }
     }
 
     override suspend fun updateSpeechRate(rate: Float) {
@@ -87,8 +97,12 @@ class SharedPreferencesRepository(
             it.id == providerId && it.isAvailable
         } ?: AiProviderOption.AUTO
 
-        val savedBackendUrl = prefs.getString(KEY_BACKEND_URL, null)
-        val backendUrl = savedBackendUrl ?: BuildConfig.ARI_BACKEND_URL
+        val storedRaw = prefs.getString(KEY_BACKEND_URL, null)
+        val overrideUrl = storedRaw?.let(BackendUrlValidator::validateHttps)
+        if (storedRaw != null && overrideUrl == null) {
+            prefs.edit().remove(KEY_BACKEND_URL).apply()
+        }
+        val backendUrl = overrideUrl ?: normalizedDefaultBackendUrl
 
         return UserPreferences(
             themeMode = themeMode,

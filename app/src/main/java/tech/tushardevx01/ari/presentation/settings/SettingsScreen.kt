@@ -485,7 +485,7 @@ fun SettingsScreen(
             title = { Text("ARI Backend URL") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Enter your deployed HTTPS Vercel URL (no provider API keys needed here).")
+                    Text("Enter an HTTPS Vercel URL, or clear the field and tap Save to restore the default backend URL.")
                     OutlinedTextField(
                         value = draftUrl,
                         onValueChange = { draftUrl = it },
