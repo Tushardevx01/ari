@@ -124,16 +124,19 @@ private fun UserMessageBubble(
         Box(
             modifier = Modifier
                 .widthIn(max = 304.dp)
-                .shadow(elevation = 2.dp, shape = shape, clip = false)
+                .shadow(elevation = 6.dp, shape = shape, clip = false)
                 .clip(shape)
-                .background(colors.userBubble)
-                .border(width = 1.dp, color = colors.border, shape = shape)
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(colors.gradientStart, colors.gradientEnd),
+                    ),
+                )
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Text(
                 text = content,
                 style = MaterialTheme.typography.bodyLarge,
-                color = colors.textPrimary,
+                color = Color.White,
             )
         }
         Text(
@@ -230,7 +233,7 @@ private fun AssistantMessageBubble(
         Column(
             modifier = Modifier
                 .widthIn(max = 318.dp)
-                .shadow(elevation = 2.dp, shape = shape, clip = false)
+                .shadow(elevation = 4.dp, shape = shape, clip = false)
                 .clip(shape)
                 .background(colors.surface)
                 .border(width = 1.dp, color = borderColor, shape = shape)

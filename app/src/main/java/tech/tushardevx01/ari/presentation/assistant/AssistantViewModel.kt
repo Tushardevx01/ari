@@ -3,6 +3,7 @@ package tech.tushardevx01.ari.presentation.assistant
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -242,8 +243,8 @@ class AssistantViewModel(
         activeGenerationJob?.cancel()
         voiceController.stopListening()
         voiceController.stopSpeaking()
-        activeGenerationJob = viewModelScope.launch {
-            val currentJob = coroutineContext[Job]
+        lateinit var currentJob: Job
+        currentJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
             isGenerating.value = true
             activeProviderLabel.value = null
             voiceController.setState(AssistantState.THINKING)
@@ -295,6 +296,8 @@ class AssistantViewModel(
                 }
             }
         }
+        activeGenerationJob = currentJob
+        currentJob.start()
     }
 
     fun refreshCloudConversations() {

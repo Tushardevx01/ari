@@ -51,8 +51,8 @@ data class VoicePreferences(
 )
 
 data class UserPreferences(
-    val themeMode: ThemeMode = ThemeMode.DARK,
-    val accentOption: AccentOption = AccentOption.CYAN,
+    val themeMode: ThemeMode = ThemeMode.LIGHT,
+    val accentOption: AccentOption = AccentOption.ELECTRIC_BLUE,
     val selectedProvider: AiProviderOption = AiProviderOption.AUTO,
     val fallbackEnabled: Boolean = true,
     val backendUrl: String = "",

@@ -111,15 +111,15 @@ fun SplashScreen(
 
                 Box(
                     modifier = Modifier
-                        .size(104.dp)
-                        .shadow(elevation = 10.dp, shape = CircleShape, clip = false)
+                        .size(112.dp)
+                        .shadow(elevation = 14.dp, shape = CircleShape, clip = false)
                         .clip(CircleShape)
                         .background(colors.surface)
                         .border(1.dp, colors.border, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     AriBrandMark(
-                        modifier = Modifier.size(62.dp),
+                        modifier = Modifier.size(64.dp),
                         rotationDegrees = markRotation.value,
                     )
                 }
@@ -140,9 +140,9 @@ fun SplashScreen(
                 modifier = Modifier
                     .alpha(textAlpha.value)
                     .clip(RoundedCornerShape(50))
-                    .background(colors.cardTintBlue)
+                    .background(colors.surface)
                     .border(1.dp, colors.border, RoundedCornerShape(50))
-                    .padding(horizontal = 14.dp, vertical = 5.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
             ) {
                 Text(
                     text = "YOUR PERSONAL AI COMPANION",

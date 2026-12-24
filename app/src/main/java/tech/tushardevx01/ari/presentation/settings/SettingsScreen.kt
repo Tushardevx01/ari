@@ -34,12 +34,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import tech.tushardevx01.ari.core.ui.components.AriBrandMark
 import tech.tushardevx01.ari.core.ui.icons.AriIcons
 import tech.tushardevx01.ari.core.ui.theme.AriTheme
 import tech.tushardevx01.ari.domain.model.AccentOption
@@ -103,12 +106,12 @@ fun SettingsScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .shadow(elevation = 3.dp, shape = CircleShape, clip = false)
+                    .shadow(elevation = 4.dp, shape = CircleShape, clip = false)
                     .clip(CircleShape)
                     .background(colors.surface)
                     .border(width = 1.dp, color = colors.border, shape = CircleShape)
@@ -124,7 +127,12 @@ fun SettingsScreen(
                 )
             }
 
-            Column {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Text(
                     text = "Settings",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
@@ -136,17 +144,101 @@ fun SettingsScreen(
                     color = colors.textSecondary,
                 )
             }
-        }
 
-        HorizontalDivider(color = colors.border.copy(alpha = 0.35f), thickness = 1.dp)
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .shadow(elevation = 4.dp, shape = CircleShape, clip = false)
+                    .clip(CircleShape)
+                    .background(colors.surface)
+                    .border(width = 1.dp, color = colors.border, shape = CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                AriBrandMark(modifier = Modifier.size(22.dp))
+            }
+        }
 
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
+            item(key = "hero_status") {
+                val heroShape = RoundedCornerShape(24.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(elevation = 10.dp, shape = heroShape, clip = false)
+                        .clip(heroShape)
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(colors.gradientStart, colors.gradientEnd),
+                            ),
+                        )
+                        .padding(20.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = if (uiState.isSignedIn) "ARI Session Active" else "Connect to ARI Cloud",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = Color.White,
+                        )
+                        Text(
+                            text = if (uiState.isSignedIn) {
+                                "${uiState.preferences.selectedProvider.label} · ${uiState.cloudConversationCount} synced conversation(s)"
+                            } else {
+                                "Sign in with your private access code to sync chats and attachments."
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                            color = Color.White.copy(alpha = 0.90f),
+                        )
+                        Row(
+                            modifier = Modifier.padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .shadow(elevation = 3.dp, shape = RoundedCornerShape(50), clip = false)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color.White)
+                                    .clickable(enabled = !uiState.isAuthBusy) {
+                                        if (uiState.isSignedIn) onSignOut() else showSignInDialog = true
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                            ) {
+                                Text(
+                                    text = if (uiState.isSignedIn) "Sign Out" else "Sign In",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = colors.gradientStart,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color.White.copy(alpha = 0.20f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(50))
+                                    .clickable(
+                                        enabled = uiState.preferences.backendUrl.isNotBlank() && !uiState.isCheckingHealth,
+                                        onClick = onCheckBackendHealth,
+                                    )
+                                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                            ) {
+                                Text(
+                                    text = if (uiState.isCheckingHealth) "Checking…" else "Check Health",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = Color.White,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             item(key = "provider") {
                 SettingsSection(title = "AI Provider") {
                     uiState.providerOptions.forEachIndexed { index, config ->

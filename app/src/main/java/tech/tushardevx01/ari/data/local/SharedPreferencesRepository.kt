@@ -85,12 +85,12 @@ class SharedPreferencesRepository(
     }
 
     private fun loadPreferences(): UserPreferences {
-        val themeName = prefs.getString(KEY_THEME_MODE, ThemeMode.DARK.name)
-        val themeMode = ThemeMode.entries.firstOrNull { it.name == themeName } ?: ThemeMode.DARK
+        val themeName = prefs.getString(KEY_THEME_MODE, ThemeMode.LIGHT.name)
+        val themeMode = ThemeMode.entries.firstOrNull { it.name == themeName } ?: ThemeMode.LIGHT
 
-        val accentName = prefs.getString(KEY_ACCENT_OPTION, AccentOption.CYAN.name)
+        val accentName = prefs.getString(KEY_ACCENT_OPTION, AccentOption.ELECTRIC_BLUE.name)
         val accentOption =
-            AccentOption.entries.firstOrNull { it.name == accentName } ?: AccentOption.CYAN
+            AccentOption.entries.firstOrNull { it.name == accentName } ?: AccentOption.ELECTRIC_BLUE
 
         val providerId = prefs.getString(KEY_PROVIDER_ID, AiProviderOption.AUTO.id)
         val provider = AiProviderOption.entries.firstOrNull {

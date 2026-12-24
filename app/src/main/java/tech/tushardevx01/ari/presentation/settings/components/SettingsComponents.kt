@@ -52,7 +52,7 @@ fun SettingsSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .shadow(elevation = 3.dp, shape = shape, clip = false)
+                .shadow(elevation = 4.dp, shape = shape, clip = false)
                 .clip(shape)
                 .background(colors.surface)
                 .border(width = 1.dp, color = colors.border, shape = shape),
@@ -176,7 +176,7 @@ fun SettingsToggleRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = colors.onAccent,
+                checkedThumbColor = Color.White,
                 checkedTrackColor = colors.accentPrimary,
                 uncheckedThumbColor = colors.textTertiary,
                 uncheckedTrackColor = colors.surfaceElevated,
@@ -253,10 +253,10 @@ fun <T> SegmentedOptionRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(50))
                 .background(colors.surfaceElevated)
-                .border(width = 1.dp, color = colors.border, shape = RoundedCornerShape(12.dp))
-                .padding(3.dp),
+                .border(width = 1.dp, color = colors.border, shape = RoundedCornerShape(50))
+                .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             options.forEach { option ->
@@ -264,17 +264,19 @@ fun <T> SegmentedOptionRow(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (isSelected) colors.surface else Color.Transparent)
+                        .clip(RoundedCornerShape(50))
                         .then(
                             if (isSelected) {
-                                Modifier.border(
-                                    width = 1.dp,
-                                    color = colors.borderStrong,
-                                    shape = RoundedCornerShape(9.dp),
-                                )
-                            } else {
                                 Modifier
+                                    .shadow(elevation = 2.dp, shape = RoundedCornerShape(50), clip = false)
+                                    .background(colors.surface)
+                                    .border(
+                                        width = 1.dp,
+                                        color = colors.borderStrong,
+                                        shape = RoundedCornerShape(50),
+                                    )
+                            } else {
+                                Modifier.background(Color.Transparent)
                             },
                         )
                         .clickable { onSelected(option) }

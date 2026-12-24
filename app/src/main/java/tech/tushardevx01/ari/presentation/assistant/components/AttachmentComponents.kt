@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -358,6 +359,7 @@ fun ConversationAttachmentsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = colors.surface,
         contentColor = colors.textPrimary,
     ) {
@@ -500,9 +502,10 @@ fun ConversationAttachmentsSheet(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(colors.background)
-                                    .border(1.dp, colors.border, RoundedCornerShape(14.dp))
+                                    .shadow(elevation = 2.dp, shape = RoundedCornerShape(18.dp), clip = false)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(colors.surface)
+                                    .border(1.dp, colors.border, RoundedCornerShape(18.dp))
                                     .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
@@ -511,12 +514,20 @@ fun ConversationAttachmentsSheet(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = attachmentIconForMime(file.mimeType),
-                                        contentDescription = null,
-                                        tint = colors.accentPrimary,
-                                        modifier = Modifier.size(20.dp),
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.cardTintBlue),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = attachmentIconForMime(file.mimeType),
+                                            contentDescription = null,
+                                            tint = colors.accentPrimary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = file.filename,

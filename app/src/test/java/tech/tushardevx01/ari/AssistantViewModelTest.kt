@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -96,6 +97,7 @@ class AssistantViewModelTest {
         advanceUntilIdle()
 
         assertEquals("", viewModel.uiState.value.inputText)
+        assertFalse(viewModel.uiState.value.isGenerating)
         assertEquals(2, viewModel.uiState.value.messages.size)
         assertEquals("Check status", viewModel.uiState.value.messages.first().content)
 

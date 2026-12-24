@@ -78,58 +78,79 @@ fun AriCompanionArt(
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val center = Offset(w * 0.52f, h * 0.52f)
+        val center = Offset(w * 0.54f, h * 0.52f)
         val radius = size.minDimension * 0.42f
 
-        // Soft translucent outer halo
+        // Layered frosted outer glow halo
         drawCircle(
             color = Color.White.copy(alpha = 0.14f),
-            radius = radius * 1.12f,
+            radius = radius * 1.18f,
             center = center,
         )
         drawCircle(
-            color = Color.White.copy(alpha = 0.20f),
-            radius = radius * 0.84f,
+            color = Color.White.copy(alpha = 0.22f),
+            radius = radius * 0.90f,
             center = center,
         )
 
-        val arcSize = Size(radius * 1.46f, radius * 1.46f)
+        // Luminous pearl-blue 3D sphere core
+        val sphereHighlight = Offset(center.x - radius * 0.24f, center.y - radius * 0.28f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color.White,
+                    Color(0xFFE0F2FE),
+                    Color(0xFF93D5FF),
+                ),
+                center = sphereHighlight,
+                radius = radius * 1.15f,
+            ),
+            radius = radius * 0.72f,
+            center = center,
+        )
+
+        val arcSize = Size(radius * 1.62f, radius * 1.62f)
         val arcTopLeft = Offset(center.x - arcSize.width / 2f, center.y - arcSize.height / 2f)
 
         drawArc(
             color = Color.White.copy(alpha = 0.92f),
             startAngle = -55f,
-            sweepAngle = 245f,
+            sweepAngle = 240f,
             useCenter = false,
             topLeft = arcTopLeft,
             size = arcSize,
-            style = Stroke(width = size.minDimension * 0.06f, cap = StrokeCap.Round),
+            style = Stroke(width = size.minDimension * 0.055f, cap = StrokeCap.Round),
         )
         drawArc(
             color = Color(0xFFBAE6FD),
-            startAngle = 215f,
-            sweepAngle = 60f,
+            startAngle = 212f,
+            sweepAngle = 62f,
             useCenter = false,
             topLeft = arcTopLeft,
             size = arcSize,
-            style = Stroke(width = size.minDimension * 0.06f, cap = StrokeCap.Round),
+            style = Stroke(width = size.minDimension * 0.055f, cap = StrokeCap.Round),
         )
 
-        // Luminous core & orbital node
+        // Inner aperture node & visor accent
         drawCircle(
-            color = Color.White,
-            radius = radius * 0.28f,
+            color = Color(0xFF0F294A),
+            radius = radius * 0.34f,
             center = center,
         )
         drawCircle(
-            color = Color(0xFFE0F2FE),
-            radius = radius * 0.10f,
-            center = Offset(w * 0.18f, h * 0.24f),
+            color = Color(0xFF38BDF8),
+            radius = radius * 0.14f,
+            center = Offset(center.x - radius * 0.12f, center.y),
         )
         drawCircle(
-            color = Color.White.copy(alpha = 0.45f),
-            radius = radius * 0.06f,
-            center = Offset(w * 0.88f, h * 0.82f),
+            color = Color(0xFF38BDF8),
+            radius = radius * 0.14f,
+            center = Offset(center.x + radius * 0.12f, center.y),
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = 0.75f),
+            radius = radius * 0.09f,
+            center = Offset(w * 0.14f, h * 0.22f),
         )
     }
 }
@@ -153,67 +174,63 @@ fun MeetAriBanner(
             .background(gradient)
             .clickable(role = Role.Button, onClick = onExploreClick),
     ) {
-        // Subtle decorative circles
         Canvas(modifier = Modifier.matchParentSize()) {
             drawCircle(
-                color = Color.White.copy(alpha = 0.08f),
-                radius = size.height * 0.72f,
-                center = Offset(size.width * 0.88f, size.height * 0.18f),
+                color = Color.White.copy(alpha = 0.10f),
+                radius = size.height * 0.76f,
+                center = Offset(size.width * 0.88f, size.height * 0.20f),
             )
             drawCircle(
-                color = Color.White.copy(alpha = 0.06f),
-                radius = size.height * 0.55f,
-                center = Offset(size.width * 0.12f, size.height * 1.05f),
+                color = Color.White.copy(alpha = 0.07f),
+                radius = size.height * 0.56f,
+                center = Offset(size.width * 0.10f, size.height * 1.05f),
             )
         }
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 20.dp),
+                .padding(horizontal = 20.dp, vertical = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     text = "Meet ARI",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
                     color = Color.White,
                 )
                 Text(
-                    text = "One intelligent assistant. Multiple ways to get things done.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.90f),
+                    text = "One intelligent assistant. Gemini, Groq & private files ready.",
+                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                    color = Color.White.copy(alpha = 0.92f),
                 )
-                Spacer(modifier = Modifier.height(2.dp))
-                Row(
+                Spacer(modifier = Modifier.height(4.dp))
+                Box(
                     modifier = Modifier
+                        .shadow(elevation = 3.dp, shape = RoundedCornerShape(50), clip = false)
                         .clip(RoundedCornerShape(50))
                         .background(Color.White)
                         .clickable(role = Role.Button, onClick = onExploreClick)
-                        .padding(horizontal = 16.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        .padding(horizontal = 18.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = "Explore ARI",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = colors.gradientStart,
-                    )
-                    Icon(
-                        imageVector = AriIcons.ArrowForward,
-                        contentDescription = null,
-                        tint = colors.gradientStart,
-                        modifier = Modifier.size(15.dp),
                     )
                 }
             }
 
             AriCompanionArt(
-                modifier = Modifier.size(96.dp),
+                modifier = Modifier.size(102.dp),
             )
         }
     }
@@ -245,9 +262,9 @@ fun QuickAccessCard(
             scaleX = scale
             scaleY = scale
         }
-        .heightIn(min = 122.dp)
+        .heightIn(min = 140.dp)
         .shadow(
-            elevation = if (featuredGradient) 8.dp else 3.dp,
+            elevation = if (featuredGradient) 10.dp else 4.dp,
             shape = shape,
             clip = false,
         )
@@ -272,44 +289,75 @@ fun QuickAccessCard(
         .semantics(mergeDescendants = true) {
             contentDescription = "$title. $subtitle"
         }
-        .padding(16.dp)
+        .padding(15.dp)
 
     Column(
         modifier = cardModifier,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Box(
-            modifier = Modifier
-                .size(42.dp)
-                .clip(RoundedCornerShape(13.dp))
-                .background(if (featuredGradient) Color.White.copy(alpha = 0.22f) else iconTintBg),
-            contentAlignment = Alignment.Center,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (featuredGradient) Color.White else iconTintColor,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(if (featuredGradient) Color.White else iconTintBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (featuredGradient) colors.gradientStart else iconTintColor,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = if (featuredGradient) Color.White else colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (featuredGradient) Color.White.copy(alpha = 0.88f) else colors.textSecondary,
-                maxLines = 1,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontWeight = FontWeight.Medium,
+                    lineHeight = 16.sp,
+                ),
+                color = if (featuredGradient) Color.White.copy(alpha = 0.92f) else colors.textSecondary,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp),
             )
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(if (featuredGradient) Color.White else colors.cardTintBlue),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = AriIcons.ArrowUpRight,
+                    contentDescription = null,
+                    tint = if (featuredGradient) colors.gradientStart else colors.textPrimary,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
         }
     }
 }
@@ -321,7 +369,7 @@ fun RecentConversationCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = AriTheme.colors
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(20.dp)
     val timestampLabel = formatConversationTimestamp(summary.updatedAtIso)
     val subtitle = when {
         timestampLabel != null -> "$timestampLabel · ${summary.messageCount} msgs"
@@ -331,7 +379,7 @@ fun RecentConversationCard(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(elevation = 2.dp, shape = shape, clip = false)
+            .shadow(elevation = 3.dp, shape = shape, clip = false)
             .clip(shape)
             .background(colors.surface)
             .border(width = 1.dp, color = colors.border, shape = shape)
@@ -346,7 +394,7 @@ fun RecentConversationCard(
         Box(
             modifier = Modifier
                 .size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(CircleShape)
                 .background(colors.cardTintBlue),
             contentAlignment = Alignment.Center,
         ) {
@@ -378,12 +426,20 @@ fun RecentConversationCard(
             )
         }
 
-        Icon(
-            imageVector = AriIcons.ChevronRight,
-            contentDescription = null,
-            tint = colors.textTertiary,
-            modifier = Modifier.size(18.dp),
-        )
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(colors.cardTintBlue),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = AriIcons.ArrowUpRight,
+                contentDescription = null,
+                tint = colors.textPrimary,
+                modifier = Modifier.size(14.dp),
+            )
+        }
     }
 }
 
@@ -395,19 +451,28 @@ fun RecentConversationsEmptyCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = AriTheme.colors
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(20.dp)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .shadow(elevation = 3.dp, shape = shape, clip = false)
             .clip(shape)
             .background(colors.surface)
             .border(width = 1.dp, color = colors.border, shape = shape)
-            .padding(horizontal = 16.dp, vertical = 16.dp),
+            .padding(horizontal = 16.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        AriBrandMark(modifier = Modifier.size(34.dp))
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(colors.cardTintBlue),
+            contentAlignment = Alignment.Center,
+        ) {
+            AriBrandMark(modifier = Modifier.size(24.dp))
+        }
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -428,15 +493,19 @@ fun RecentConversationsEmptyCard(
             )
         }
         if (!isSignedIn && !isLoading) {
-            Text(
-                text = "Settings",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.accentPrimary,
+            Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(50))
+                    .background(colors.cardTintBlue)
                     .clickable(role = Role.Button, onClick = onOpenSettings)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-            )
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = "Settings",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.accentPrimary,
+                )
+            }
         }
     }
 }
@@ -447,60 +516,89 @@ fun StartNewChatBar(
     modifier: Modifier = Modifier,
 ) {
     val colors = AriTheme.colors
-    val buttonShape = RoundedCornerShape(18.dp)
+    val pillShape = RoundedCornerShape(50)
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = colors.background.copy(alpha = 0.96f),
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        colors.background.copy(alpha = 0f),
+                        colors.background.copy(alpha = 0.92f),
+                        colors.background,
+                    ),
+                ),
+            )
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 12.dp),
     ) {
-        Column {
-            HorizontalDivider(color = colors.border.copy(alpha = 0.6f), thickness = 1.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(60.dp)
+                .shadow(elevation = 10.dp, shape = pillShape, clip = false)
+                .clip(pillShape)
+                .background(colors.surface)
+                .border(width = 1.dp, color = colors.border, shape = pillShape)
+                .clickable(role = Role.Button, onClick = onStartNewChat)
+                .semantics { contentDescription = "Start New Chat" }
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp)
-                        .shadow(elevation = 6.dp, shape = buttonShape, clip = false)
-                        .clip(buttonShape)
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(colors.gradientStart, colors.gradientEnd),
-                            ),
-                        )
-                        .clickable(role = Role.Button, onClick = onStartNewChat)
-                        .semantics { contentDescription = "Start New Chat" }
-                        .padding(horizontal = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        imageVector = AriIcons.ChatBubble,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(19.dp),
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "Start New Chat",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
+                    .size(44.dp)
+                    .shadow(elevation = 4.dp, shape = CircleShape, clip = false)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(colors.gradientStart, colors.gradientEnd),
                         ),
-                        color = Color.White,
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Icon(
-                        imageVector = AriIcons.ArrowForward,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = AriIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+
+            Text(
+                text = "Start New Chat",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = colors.textPrimary,
+            )
+
+            Row(
+                modifier = Modifier.padding(end = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy((-6).dp),
+            ) {
+                Icon(
+                    imageVector = AriIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = colors.textTertiary.copy(alpha = 0.40f),
+                    modifier = Modifier.size(16.dp),
+                )
+                Icon(
+                    imageVector = AriIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = colors.textTertiary.copy(alpha = 0.65f),
+                    modifier = Modifier.size(16.dp),
+                )
+                Icon(
+                    imageVector = AriIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = colors.textPrimary.copy(alpha = 0.85f),
+                    modifier = Modifier.size(16.dp),
+                )
             }
         }
     }
@@ -520,6 +618,7 @@ fun AriCapabilitiesSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = colors.surface,
         contentColor = colors.textPrimary,
     ) {
@@ -643,9 +742,10 @@ private fun CapabilityRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(colors.background)
-            .border(1.dp, colors.border, shape)
+            .shadow(elevation = 2.dp, shape = RoundedCornerShape(18.dp), clip = false)
+            .clip(RoundedCornerShape(18.dp))
+            .background(colors.surface)
+            .border(1.dp, colors.border, RoundedCornerShape(18.dp))
             .then(
                 if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier,
             )
@@ -704,6 +804,7 @@ fun VoicePreviewSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = colors.surface,
         contentColor = colors.textPrimary,
     ) {
@@ -785,10 +886,12 @@ fun VoicePreviewSheet(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(colors.accentMuted)
-                    .border(1.dp, colors.accentPrimary.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                    .height(52.dp)
+                    .shadow(elevation = 6.dp, shape = RoundedCornerShape(50), clip = false)
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        Brush.linearGradient(colors = listOf(colors.gradientStart, colors.gradientEnd)),
+                    )
                     .clickable(role = Role.Button) {
                         onDismiss()
                         onOpenChat()
@@ -797,8 +900,11 @@ fun VoicePreviewSheet(
             ) {
                 Text(
                     text = "Open Chat Workspace",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.accentPrimary,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = Color.White,
                 )
             }
         }

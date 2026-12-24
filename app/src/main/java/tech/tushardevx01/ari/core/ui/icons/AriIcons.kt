@@ -691,6 +691,30 @@ object AriIcons {
         }.build()
     }
 
+    val ArrowUpRight: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "AriArrowUpRight",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(7f, 17f)
+                lineTo(17f, 7f)
+                moveTo(8f, 7f)
+                horizontalLineToRelative(9f)
+                verticalLineToRelative(9f)
+            }
+        }.build()
+    }
+
     val Copy: ImageVector by lazy {
         ImageVector.Builder(
             name = "AriCopy",

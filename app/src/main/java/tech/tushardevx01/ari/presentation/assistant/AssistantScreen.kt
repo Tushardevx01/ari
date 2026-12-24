@@ -360,13 +360,13 @@ private fun AssistantTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (onBack != null) {
                 TopBarIconButton(
@@ -374,18 +374,33 @@ private fun AssistantTopBar(
                     contentDescription = "Back to home",
                     onClick = onBack,
                 )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .shadow(elevation = 4.dp, shape = CircleShape, clip = false)
+                        .clip(CircleShape)
+                        .background(colors.surface)
+                        .border(width = 1.dp, color = colors.border, shape = CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AriBrandMark(modifier = Modifier.size(22.dp))
+                }
             }
-            AriBrandMark(modifier = Modifier.size(28.dp))
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = "ARI",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
                     color = colors.textPrimary,
                 )
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(colors.cardTintBlue)
+                        .background(colors.surface.copy(alpha = 0.9f))
+                        .border(1.dp, colors.border, RoundedCornerShape(50))
                         .padding(horizontal = 8.dp, vertical = 1.dp),
                 ) {
                     Text(
@@ -411,7 +426,7 @@ private fun AssistantTopBar(
                     Box(
                         modifier = Modifier
                             .padding(top = 6.dp, end = 6.dp)
-                            .size(7.dp)
+                            .size(8.dp)
                             .clip(CircleShape)
                             .background(colors.accentPrimary),
                     )
@@ -448,7 +463,7 @@ private fun TopBarIconButton(
     Box(
         modifier = Modifier
             .size(40.dp)
-            .shadow(elevation = 3.dp, shape = CircleShape, clip = false)
+            .shadow(elevation = 4.dp, shape = CircleShape, clip = false)
             .clip(CircleShape)
             .background(colors.surface)
             .border(width = 1.dp, color = colors.border, shape = CircleShape)
@@ -551,7 +566,7 @@ private fun ActiveConversationContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 6.dp)
-                .shadow(elevation = 3.dp, shape = dockShape, clip = false)
+                .shadow(elevation = 5.dp, shape = dockShape, clip = false)
                 .clip(dockShape)
                 .background(colors.surface)
                 .border(1.dp, colors.border, dockShape)

@@ -11,7 +11,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import tech.tushardevx01.ari.domain.model.AccentOption
 import tech.tushardevx01.ari.domain.model.ThemeMode
 
-val LocalAriColors = staticCompositionLocalOf<AriColorPalette> { AriDarkCyanPalette }
+val LocalAriColors = staticCompositionLocalOf<AriColorPalette> { AriLightBluePalette }
 
 object AriTheme {
     val colors: AriColorPalette
@@ -22,8 +22,8 @@ object AriTheme {
 
 @Composable
 fun AriTheme(
-    themeMode: ThemeMode = ThemeMode.DARK,
-    accentOption: AccentOption = AccentOption.CYAN,
+    themeMode: ThemeMode = ThemeMode.LIGHT,
+    accentOption: AccentOption = AccentOption.ELECTRIC_BLUE,
     content: @Composable () -> Unit,
 ) {
     val useDark = when (themeMode) {

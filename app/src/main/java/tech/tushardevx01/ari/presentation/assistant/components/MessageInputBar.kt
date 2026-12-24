@@ -71,24 +71,24 @@ fun MessageInputBar(
         label = "micButtonTint",
     )
 
-    val shape = RoundedCornerShape(30.dp)
+    val shape = RoundedCornerShape(50)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(elevation = 6.dp, shape = shape, clip = false)
+            .shadow(elevation = 10.dp, shape = shape, clip = false)
             .clip(shape)
             .background(colors.surface)
             .border(width = 1.dp, color = borderColor, shape = shape)
-            .padding(start = 8.dp, end = 7.dp, top = 7.dp, bottom = 7.dp),
+            .padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(38.dp)
+                .size(40.dp)
                 .clip(CircleShape)
-                .background(colors.surfaceElevated)
+                .background(colors.cardTintBlue)
                 .clickable(role = Role.Button, onClick = onAttachFiles)
                 .semantics { contentDescription = "Attach files" },
             contentAlignment = Alignment.Center,
@@ -96,8 +96,8 @@ fun MessageInputBar(
             Icon(
                 imageVector = AriIcons.Paperclip,
                 contentDescription = null,
-                tint = colors.textSecondary,
-                modifier = Modifier.size(17.dp),
+                tint = colors.accentPrimary,
+                modifier = Modifier.size(18.dp),
             )
         }
 

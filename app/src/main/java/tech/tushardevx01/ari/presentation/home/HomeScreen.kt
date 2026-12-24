@@ -187,17 +187,9 @@ fun HomeScreen(
                 .fillMaxWidth()
                 .verticalScroll(scrollState)
                 .padding(horizontal = 20.dp)
-                .padding(top = 6.dp, bottom = 20.dp),
+                .padding(top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-
-            AnimatedVisibility(
-                visible = visible,
-                enter = fadeIn(tween(260)) + slideInVertically(tween(260)) { it / 12 },
-            ) {
-                GreetingSection()
-            }
-
             AnimatedVisibility(
                 visible = visible,
                 enter = fadeIn(tween(320)) + slideInVertically(tween(320)) { it / 10 },
@@ -322,35 +314,52 @@ private fun HomeTopBar(
     onOpenSettings: () -> Unit,
 ) {
     val colors = AriTheme.colors
+    val greeting = remember { resolveTimeOfDayGreeting() }
 
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(colors.surface.copy(alpha = 0.9f))
-                .border(1.dp, colors.border, RoundedCornerShape(50))
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .size(44.dp)
+                .shadow(elevation = 4.dp, shape = CircleShape, clip = false)
+                .clip(CircleShape)
+                .background(colors.surface)
+                .border(width = 1.dp, color = colors.border, shape = CircleShape),
+            contentAlignment = Alignment.Center,
         ) {
-            AriBrandMark(modifier = Modifier.size(22.dp))
+            AriBrandMark(modifier = Modifier.size(24.dp))
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 12.dp)
+                .semantics(mergeDescendants = true) {},
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(
-                text = "ARI",
-                style = MaterialTheme.typography.titleSmall.copy(
+                text = "$greeting!",
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                color = colors.textSecondary,
+            )
+            Text(
+                text = "ARI Assistant",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.4.sp,
                 ),
                 color = colors.textPrimary,
             )
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(colors.accentMuted)
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                    .background(colors.surface.copy(alpha = 0.85f))
+                    .border(1.dp, colors.border, RoundedCornerShape(50))
+                    .padding(horizontal = 9.dp, vertical = 2.dp),
             ) {
                 Text(
                     text = statusLabel,
@@ -363,7 +372,7 @@ private fun HomeTopBar(
         Box(
             modifier = Modifier
                 .size(44.dp)
-                .shadow(elevation = 3.dp, shape = CircleShape, clip = false)
+                .shadow(elevation = 4.dp, shape = CircleShape, clip = false)
                 .clip(CircleShape)
                 .background(colors.surface)
                 .border(width = 1.dp, color = colors.border, shape = CircleShape)
@@ -378,39 +387,6 @@ private fun HomeTopBar(
                 modifier = Modifier.size(20.dp),
             )
         }
-    }
-}
-
-@Composable
-private fun GreetingSection() {
-    val colors = AriTheme.colors
-    val greeting = remember { resolveTimeOfDayGreeting() }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics(mergeDescendants = true) {},
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(
-            text = greeting,
-            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-            color = colors.textSecondary,
-        )
-        Text(
-            text = "Your AI companion.",
-            style = MaterialTheme.typography.headlineMedium.copy(
-                fontSize = 28.sp,
-                lineHeight = 34.sp,
-                fontWeight = FontWeight.Bold,
-            ),
-            color = colors.textPrimary,
-        )
-        Text(
-            text = "Ready when you are.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.accentPrimary,
-        )
     }
 }
 
@@ -453,23 +429,23 @@ private fun QuickAccessGridSection(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             QuickAccessCard(
-                title = "Voice Assistant",
+                title = "Voice",
                 subtitle = "Talk with ARI",
                 icon = AriIcons.Microphone,
-                featuredGradient = false,
-                iconTintBg = colors.cardTintCyan,
+                featuredGradient = true,
+                iconTintBg = colors.cardTintBlue,
                 iconTintColor = colors.accentPrimary,
                 onClick = onVoiceClick,
                 modifier = Modifier.weight(1f),
             )
             QuickAccessCard(
-                title = "Chat with ARI",
-                subtitle = "Start a conversation",
-                icon = AriIcons.ChatBubble,
-                featuredGradient = true,
+                title = "My Files",
+                subtitle = if (attachmentCount > 0) "$attachmentCount saved files" else "Manage & Upload",
+                icon = AriIcons.Paperclip,
+                featuredGradient = false,
                 iconTintBg = colors.cardTintBlue,
-                iconTintColor = colors.accentSecondary,
-                onClick = onChatClick,
+                iconTintColor = colors.accentPrimary,
+                onClick = onFilesClick,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -479,18 +455,18 @@ private fun QuickAccessGridSection(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             QuickAccessCard(
-                title = "My Files",
-                subtitle = if (attachmentCount > 0) "$attachmentCount saved files" else "Manage attachments",
-                icon = AriIcons.Paperclip,
+                title = "Chat",
+                subtitle = "Ask ARI Anything",
+                icon = AriIcons.ChatBubble,
                 featuredGradient = false,
                 iconTintBg = colors.cardTintBlue,
-                iconTintColor = colors.accentSecondary,
-                onClick = onFilesClick,
+                iconTintColor = colors.accentPrimary,
+                onClick = onChatClick,
                 modifier = Modifier.weight(1f),
             )
             QuickAccessCard(
-                title = "AI Features",
-                subtitle = "Explore capabilities",
+                title = "Features",
+                subtitle = "View All Features",
                 icon = AriIcons.Sparkles,
                 featuredGradient = false,
                 iconTintBg = colors.cardTintCyan,
